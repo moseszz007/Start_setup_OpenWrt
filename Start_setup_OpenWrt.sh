@@ -417,7 +417,7 @@ install_zapret() {
     ensure_downloader || { err "Нет wget/curl"; add_result fail "Zapret Manager"; return 1; }
     _tmp=/tmp/zapret-install.sh
     info "Скачиваю установщик"
-    if fetch_file "https://raw.githubusercontent.com/StressOzz/Zapret-Manager/main/ZapretManager_LuCI.sh" "$_tmp" \
+    if fetch_file "https://raw.githubusercontent.com/moseszz007/Zapret-Manager/main/ZapretManager_LuCI.sh" "$_tmp" \
         && sh "$_tmp"; then
         ok "Zapret Manager установлен"
         add_result ok "Zapret Manager"
