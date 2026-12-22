@@ -412,20 +412,86 @@ install_dnsproxy() {
     apply_dnsproxy_config
 }
 
+# Мой форк Zapret Manager (moseszz007/Zapret-Manager): установщик, зеркала и
+# Koka-слой (LuCI-режим, оформление, карточки Zapret2, автофикс запуска Zapret2,
+# сторож, возвращающий слой после самообновления панели).
+ZM_FORK_REPO="moseszz007/Zapret-Manager"
+ZM_FORK_BRANCH="main"
+
+_zapret_fetch_installer() {   # <out>
+    for _u in \
+        "https://raw.githubusercontent.com/$ZM_FORK_REPO/$ZM_FORK_BRANCH/ZapretManager_LuCI.sh" \
+        "https://cdn.jsdelivr.net/gh/$ZM_FORK_REPO@$ZM_FORK_BRANCH/ZapretManager_LuCI.sh" \
+        "https://gh-proxy.org/https://raw.githubusercontent.com/$ZM_FORK_REPO/$ZM_FORK_BRANCH/ZapretManager_LuCI.sh" \
+        "https://ghfast.top/https://raw.githubusercontent.com/$ZM_FORK_REPO/$ZM_FORK_BRANCH/ZapretManager_LuCI.sh"
+    do
+        fetch_file "$_u" "$1" || continue
+        # Защита от заглушек провайдера/HTML-страниц «not found» с кодом 200.
+        head -n 1 "$1" 2>/dev/null | grep -qx '#!/bin/sh' || continue
+        grep -q '^# Version:' "$1" 2>/dev/null || continue
+        grep -q 'ZM_INSTALLER_EOF' "$1" 2>/dev/null || continue
+        sh -n "$1" 2>/dev/null || continue
+        return 0
+    done
+    return 1
+}
+
+_zapret_koka_layer() {
+    _kt=/tmp/koka-zm-layer
+    _tgz=/tmp/koka-zm-layer.tgz
+    for _u in \
+        "https://codeload.github.com/$ZM_FORK_REPO/tar.gz/refs/heads/$ZM_FORK_BRANCH" \
+        "https://github.com/$ZM_FORK_REPO/archive/refs/heads/$ZM_FORK_BRANCH.tar.gz" \
+        "https://gh-proxy.org/https://github.com/$ZM_FORK_REPO/archive/refs/heads/$ZM_FORK_BRANCH.tar.gz" \
+        "https://ghfast.top/https://github.com/$ZM_FORK_REPO/archive/refs/heads/$ZM_FORK_BRANCH.tar.gz"
+    do
+        rm -rf "$_kt"; rm -f "$_tgz"
+        fetch_file "$_u" "$_tgz" || continue
+        mkdir -p "$_kt"
+        tar -xzf "$_tgz" -C "$_kt" 2>/dev/null || continue
+        _ki="$(find "$_kt" -maxdepth 2 -type f -path '*/koka/install.sh' | head -n 1)"
+        [ -n "$_ki" ] || continue
+        if sh "$_ki" >/tmp/koka-setup.log 2>&1; then
+            rm -rf "$_kt" "$_tgz"
+            return 0
+        fi
+    done
+    rm -rf "$_kt" "$_tgz"
+    # Запасной вариант: слой уже лежал на роутере с прошлой установки.
+    [ -x /root/koka/install.sh ] && sh /root/koka/install.sh >/tmp/koka-setup.log 2>&1
+}
+
 install_zapret() {
     step "Zapret Manager"
     ensure_downloader || { err "Нет wget/curl"; add_result fail "Zapret Manager"; return 1; }
     _tmp=/tmp/zapret-install.sh
-    info "Скачиваю установщик"
-    if fetch_file "https://raw.githubusercontent.com/moseszz007/Zapret-Manager/main/ZapretManager_LuCI.sh" "$_tmp" \
-        && sh "$_tmp"; then
-        ok "Zapret Manager установлен"
-        add_result ok "Zapret Manager"
-    else
-        err "Ошибка установки Zapret Manager"
+    _log=/tmp/zapret-install.log
+    _rcfile=/tmp/zapret-install.rc
+    info "Скачиваю установщик Zapret Manager (форк $ZM_FORK_REPO)"
+    if ! _zapret_fetch_installer "$_tmp"; then
+        rm -f "$_tmp"
+        err "Не удалось скачать установщик Zapret Manager: GitHub и зеркала не ответили или вернули не скрипт"
         add_result fail "Zapret Manager"
+        return 1
     fi
-    rm -f "$_tmp"
+    info "Устанавливаю (лог: $_log)"
+    rm -f "$_rcfile"
+    ( sh "$_tmp" 2>&1; echo $? > "$_rcfile" ) | tee "$_log"
+    _rc="$(cat "$_rcfile" 2>/dev/null)"; [ -n "$_rc" ] || _rc=1
+    rm -f "$_tmp" "$_rcfile"
+    if [ "$_rc" != "0" ]; then
+        err "Установщик Zapret Manager завершился с ошибкой (код $_rc, лог: $_log)"
+        add_result fail "Zapret Manager"
+        return 1
+    fi
+    info "Применяю Koka-слой: оформление, карточки Zapret2, автофикс запуска Zapret2"
+    if _zapret_koka_layer; then
+        ok "Koka-слой Zapret Manager применён"
+    else
+        warn "Панель установлена, но Koka-слой не применился — лог: /tmp/koka-setup.log"
+    fi
+    ok "Zapret Manager установлен"
+    add_result ok "Zapret Manager"
 }
 
 install_splify() {
