@@ -449,7 +449,7 @@ _zapret_koka_layer() {
         fetch_file "$_u" "$_tgz" || continue
         mkdir -p "$_kt"
         tar -xzf "$_tgz" -C "$_kt" 2>/dev/null || continue
-        _ki="$(find "$_kt" -maxdepth 2 -type f -path '*/koka/install.sh' | head -n 1)"
+        _ki="$(find "$_kt" -type f -path '*/koka/install.sh' 2>/dev/null | head -n 1)"
         [ -n "$_ki" ] || continue
         if sh "$_ki" >/tmp/koka-setup.log 2>&1; then
             rm -rf "$_kt" "$_tgz"
