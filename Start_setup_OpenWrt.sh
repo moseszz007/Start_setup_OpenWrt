@@ -437,26 +437,24 @@ _zapret_fetch_installer() {   # <out>
 }
 
 _zapret_koka_layer() {
-    _kt=/tmp/koka-zm-layer
-    _tgz=/tmp/koka-zm-layer.tgz
+    # koka/bootstrap.sh сам скачивает файлы слоя (с зеркалами) и применяет их.
+    _kb=/tmp/koka-bootstrap.sh
     for _u in \
-        "https://codeload.github.com/$ZM_FORK_REPO/tar.gz/refs/heads/$ZM_FORK_BRANCH" \
-        "https://github.com/$ZM_FORK_REPO/archive/refs/heads/$ZM_FORK_BRANCH.tar.gz" \
-        "https://gh-proxy.org/https://github.com/$ZM_FORK_REPO/archive/refs/heads/$ZM_FORK_BRANCH.tar.gz" \
-        "https://ghfast.top/https://github.com/$ZM_FORK_REPO/archive/refs/heads/$ZM_FORK_BRANCH.tar.gz"
+        "https://raw.githubusercontent.com/$ZM_FORK_REPO/$ZM_FORK_BRANCH/koka/bootstrap.sh" \
+        "https://cdn.jsdelivr.net/gh/$ZM_FORK_REPO@$ZM_FORK_BRANCH/koka/bootstrap.sh" \
+        "https://gh-proxy.org/https://raw.githubusercontent.com/$ZM_FORK_REPO/$ZM_FORK_BRANCH/koka/bootstrap.sh" \
+        "https://ghfast.top/https://raw.githubusercontent.com/$ZM_FORK_REPO/$ZM_FORK_BRANCH/koka/bootstrap.sh"
     do
-        rm -rf "$_kt"; rm -f "$_tgz"
-        fetch_file "$_u" "$_tgz" || continue
-        mkdir -p "$_kt"
-        tar -xzf "$_tgz" -C "$_kt" 2>/dev/null || continue
-        _ki="$(find "$_kt" -type f -path '*/koka/install.sh' 2>/dev/null | head -n 1)"
-        [ -n "$_ki" ] || continue
-        if sh "$_ki" >/tmp/koka-setup.log 2>&1; then
-            rm -rf "$_kt" "$_tgz"
+        rm -f "$_kb"
+        fetch_file "$_u" "$_kb" || continue
+        head -n 1 "$_kb" 2>/dev/null | grep -qx '#!/bin/sh' || continue
+        sh -n "$_kb" 2>/dev/null || continue
+        if sh "$_kb" >/tmp/koka-setup.log 2>&1; then
+            rm -f "$_kb"
             return 0
         fi
     done
-    rm -rf "$_kt" "$_tgz"
+    rm -f "$_kb"
     # Запасной вариант: слой уже лежал на роутере с прошлой установки.
     [ -x /root/koka/install.sh ] && sh /root/koka/install.sh >/tmp/koka-setup.log 2>&1
 }
@@ -484,11 +482,17 @@ install_zapret() {
         add_result fail "Zapret Manager"
         return 1
     fi
-    info "Применяю Koka-слой: оформление, карточки Zapret2, автофикс запуска Zapret2"
-    if _zapret_koka_layer; then
-        ok "Koka-слой Zapret Manager применён"
+    # Установщик из форка сам применяет Koka-слой; если по какой-то причине
+    # не применил (нет /root/koka или z2-функций в mod/zapret.sh) — применяем здесь.
+    if [ -x /root/koka/install.sh ] && grep -q 'z2t_' /opt/zapret-manager-luci/mod/zapret.sh 2>/dev/null; then
+        ok "Koka-слой Zapret Manager применён установщиком"
     else
-        warn "Панель установлена, но Koka-слой не применился — лог: /tmp/koka-setup.log"
+        info "Применяю Koka-слой: оформление, карточки Zapret2, автофикс запуска Zapret2"
+        if _zapret_koka_layer; then
+            ok "Koka-слой Zapret Manager применён"
+        else
+            warn "Панель установлена, но Koka-слой не применился — лог: /tmp/koka-setup.log"
+        fi
     fi
     ok "Zapret Manager установлен"
     add_result ok "Zapret Manager"
