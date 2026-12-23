@@ -609,6 +609,14 @@ _steer_warp_ep() {
     sed -n 's/^[[:space:]]*Endpoint[[:space:]]*=[[:space:]]*//p' "$ZM_WARP_CONF" 2>/dev/null | head -n 1 | tr -d '\r'
 }
 
+_steer_warp_peer() {   # <iface> — именованная ${iface}_peer или анонимная секция amneziawg_<iface>
+    if [ -n "$(uci -q get "network.$1_peer")" ]; then
+        echo "$1_peer"
+    else
+        uci -q -X show network 2>/dev/null | sed -n "s/^network\.\([^.=]*\)=amneziawg_$1\$/\1/p" | head -n 1
+    fi
+}
+
 _steer_warp_ep_ok() {   # только конкретный IP:порт, не hostname вроде engage.cloudflareclient.com
     printf '%s' "$1" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+:[0-9]+$'
 }
@@ -713,8 +721,12 @@ install_steer_warp() {
             return 1
         fi
     fi
-    _wep_host="$(uci -q get "network.${_wif}_peer.endpoint_host")"
-    _wep_port="$(uci -q get "network.${_wif}_peer.endpoint_port")"
+    _wpeer="$(_steer_warp_peer "$_wif")"
+    _wep_host=""; _wep_port=""
+    if [ -n "$_wpeer" ]; then
+        _wep_host="$(uci -q get "network.$_wpeer.endpoint_host")"
+        _wep_port="$(uci -q get "network.$_wpeer.endpoint_port")"
+    fi
     if [ -z "$_wep_host" ] || [ -z "$_wep_port" ]; then
         err "У интерфейса «$_wif» нет точки входа"
         add_result fail "Steer + WARP"
