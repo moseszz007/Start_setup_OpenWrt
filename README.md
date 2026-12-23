@@ -53,13 +53,20 @@ API используется только если прямая ссылка н�
 9. DNS Proxy — демон, мой UI и готовый конфиг.
 10. Только конфиг DNS Proxy.
 11. Zapret Manager.
-12. Internet Detector с русификатором.
-13. Тема Koka Modern.
-14. ZeroTier: демон + моя панель LuCI + мастер настройки (см. ниже).
-15. Фикс APK в LuCI (25.12).
-16. Отключение IPv6.
+12. Steer: Telegram, WhatsApp и YouTube через WARP (AmneziaWG `WARP.conf` с зарубежной точкой входа не DME, интерфейс `warp` и выбор сервисов через Zapret Manager).
+13. Internet Detector с русификатором.
+14. Тема Koka Modern.
+15. ZeroTier: демон + моя панель LuCI + мастер настройки (см. ниже).
+16. Фикс APK в LuCI (25.12).
+17. Отключение IPv6.
 
-## Мастер ZeroTier (пункт 14)
+Пункт 12 выполняется и в режиме «Установить всё» (сразу после Zapret Manager):
+Steer ставится из Zapret Manager, его AmneziaWG генерирует `/root/WARP.conf`
+с проверенной зарубежной точкой входа (российские узлы, включая DME,
+отбрасываются), из конфига создаётся интерфейс `warp`, и через него Steer
+пускает Telegram, WhatsApp и YouTube.
+
+## Мастер ZeroTier (пункт 15)
 
 Ставит демон `zerotier` из фида и `luci-app-zerotier` из GitHub Releases, затем
 спрашивает:

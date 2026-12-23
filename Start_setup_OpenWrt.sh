@@ -85,6 +85,7 @@ FEATURES="
 dnsproxy|DNS Proxy: мой UI + готовый конфиг|luci-app-dnsproxy
 dnsproxy-config|Только применить готовый конфиг|
 zapret|Zapret Manager: обход блокировок|
+steer|Steer: Telegram, WhatsApp, YouTube через WARP|
 internet-detector|Детектор интернета + русификатор|luci-app-internet-detector
 luci-theme-koka|Моя тема: скин и дашборд|luci-theme-koka
 zerotier|VPN: ZeroTier + моя панель LuCI|luci-app-zerotier
@@ -497,6 +498,266 @@ install_zapret() {
     add_result ok "Zapret Manager"
 }
 
+# ---------- Steer + WARP через Zapret Manager ----------
+# Steer ставится из Zapret Manager, WARP.conf генерируется его же AmneziaWG
+# (точка входа подбирается зарубежной, российские узлы вроде DME отбрасываются),
+# из WARP.conf создаётся интерфейс AmneziaWG, после чего Telegram, WhatsApp и
+# YouTube направляются через него силами Steer.
+ZM_BACKEND="${ZM_BACKEND:-/opt/zapret-manager-luci/backend.sh}"
+ZM_WARP_CONF="${ZM_WARP_CONF:-/root/WARP.conf}"
+ZM_AWG_OWNED="${ZM_AWG_OWNED:-/etc/zm-awg/owned}"
+ZM_STEER_SEL="${ZM_STEER_SEL:-/etc/zm-steer/services}"
+ZM_JOB_DIR="${ZM_JOB_DIR:-/tmp/zapret-manager-luci}"
+ZM_STEER_SERVICES="telegram,whatsapp,youtube"
+ZM_STEER_RU_COLOS="DME SVX LED KJA REN OVB KZN AER VVO"
+
+_zm_steer_job_running() {   # <job>
+    _zp="$(cat "$ZM_JOB_DIR/$1.pid" 2>/dev/null)"
+    [ -n "$_zp" ] && kill -0 "$_zp" 2>/dev/null || return 1
+    ! grep -q '^__DONE__' "$ZM_JOB_DIR/$1.log" 2>/dev/null
+}
+
+_zm_steer_job_ready() {   # <job> — дождаться прошлой операции, чтобы новая не приклеилась к старой
+    _zw=0
+    while _zm_steer_job_running "$1"; do
+        [ "$_zw" = 0 ] && info "Жду завершения прошлой операции Zapret Manager ($1)…"
+        [ "$_zw" -ge 90 ] && { warn "Прошлая операция Zapret Manager ($1) всё ещё идёт"; return 1; }
+        sleep 1; _zw=$((_zw + 1))
+    done
+    return 0
+}
+
+_zm_steer_job_wait() {   # <job> <timeout> — печатает новые строки журнала и возвращает код задачи
+    _jw=0; _jseen=0
+    _jlog="$ZM_JOB_DIR/$1.log"
+    while [ "$_jw" -lt "$2" ]; do
+        if [ -f "$_jlog" ]; then
+            _jn="$(wc -l < "$_jlog" 2>/dev/null | tr -d ' ')"
+            case "$_jn" in ''|*[!0-9]*) _jn=0 ;; esac
+            if [ "$_jn" -gt "$_jseen" ]; then
+                tail -n +"$((_jseen + 1))" "$_jlog" 2>/dev/null | tr -d '\r' | grep -v -E '^(__DONE__|Подождите)' | sed 's/^/     /'
+                _jseen="$_jn"
+            fi
+            if grep -q '^__DONE__' "$_jlog" 2>/dev/null; then
+                _jrc="$(grep '^__DONE__' "$_jlog" | tail -n 1 | awk '{ print $2 }')"
+                [ -n "$_jrc" ] || _jrc=1
+                return "$_jrc"
+            fi
+        fi
+        if [ -f "$ZM_JOB_DIR/$1.pid" ] && ! _zm_steer_job_running "$1"; then
+            sleep 1
+            if grep -q '^__DONE__' "$_jlog" 2>/dev/null; then
+                _jrc="$(grep '^__DONE__' "$_jlog" | tail -n 1 | awk '{ print $2 }')"
+                [ -n "$_jrc" ] || _jrc=1
+                return "$_jrc"
+            fi
+            warn "Задача Zapret Manager завершилась без отчёта — смотрите $_jlog"
+            return 1
+        fi
+        sleep 1; _jw=$((_jw + 1))
+    done
+    warn "Задача Zapret Manager не завершилась за $2 с (журнал: $_jlog)"
+    return 1
+}
+
+_zm_steer_call() {   # <awg_action|steer_action> <job> <action> [mode] [timeout]
+    local fn="$1" job="$2" action="$3" mode="${4:-}" tmo="${5:-600}" resp emsg
+    _zm_steer_job_ready "$job" || return 1
+    if [ -n "$mode" ]; then
+        resp="$(printf '%s' "$mode" | "$ZM_BACKEND" "$fn" "$action" @stdin 2>&1)"
+    else
+        resp="$("$ZM_BACKEND" "$fn" "$action" 2>&1)"
+    fi
+    case "$resp" in
+        *'"error"'*)
+            emsg="$(printf '%s' "$resp" | sed -n 's/.*"error":"\([^"]*\)".*/\1/p')"
+            [ -n "$emsg" ] || emsg="$resp"
+            warn "Zapret Manager отклонил действие «$action»: $emsg"
+            return 1 ;;
+    esac
+    case "$resp" in
+        *'"started":true'*) ;;
+        *'"ok":true'*) return 0 ;;
+        *)
+            warn "Zapret Manager: неожиданный ответ на «$action»: $resp"
+            return 1 ;;
+    esac
+    _zm_steer_job_wait "$job" "$tmo"
+}
+
+_steer_colo_ru() {
+    [ -n "$1" ] || return 1
+    case " $ZM_STEER_RU_COLOS " in *" $1 "*) return 0 ;; esac
+    return 1
+}
+
+_steer_warp_iface_name() {   # свободное имя warp / warp1..warp9 либо уже созданный панелью AmneziaWG
+    _sn="warp"; _si=0
+    while [ "$_si" -le 9 ]; do
+        if [ -z "$(uci -q get "network.$_sn")" ] && [ -z "$(uci -q get "network.${_sn}_peer")" ]; then
+            echo "$_sn"; return 0
+        fi
+        if [ "$(uci -q get "network.$_sn.proto")" = "amneziawg" ] && grep -qxF "$_sn" "$ZM_AWG_OWNED" 2>/dev/null; then
+            echo "$_sn"; return 0
+        fi
+        _si=$((_si + 1)); _sn="warp$_si"
+    done
+    return 1
+}
+
+_steer_warp_ep() {
+    sed -n 's/^[[:space:]]*Endpoint[[:space:]]*=[[:space:]]*//p' "$ZM_WARP_CONF" 2>/dev/null | head -n 1 | tr -d '\r'
+}
+
+_steer_warp_ep_ok() {   # только конкретный IP:порт, не hostname вроде engage.cloudflareclient.com
+    printf '%s' "$1" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+:[0-9]+$'
+}
+
+install_steer_warp() {
+    step "Steer + WARP (Telegram, WhatsApp, YouTube)"
+    if [ ! -x "$ZM_BACKEND" ]; then
+        err "Zapret Manager не установлен ($ZM_BACKEND) — Steer ставится из него"
+        add_result fail "Steer + WARP"
+        return 1
+    fi
+
+    # 1. Ядро Steer через Zapret Manager
+    _sst="$("$ZM_BACKEND" steer_status 2>/dev/null)"
+    if printf '%s' "$_sst" | grep -q '"installed":true'; then
+        ok "Ядро Steer уже установлено"
+    else
+        info "Устанавливаю ядро Steer через Zapret Manager"
+        if ! _zm_steer_call steer_action steer install latest 900; then
+            err "Не удалось установить Steer (журнал: $ZM_JOB_DIR/steer.log)"
+            add_result fail "Steer + WARP"
+            return 1
+        fi
+        _sst="$("$ZM_BACKEND" steer_status 2>/dev/null)"
+        if ! printf '%s' "$_sst" | grep -q '"installed":true'; then
+            err "Steer не установился (журнал: $ZM_JOB_DIR/steer.log)"
+            add_result fail "Steer + WARP"
+            return 1
+        fi
+        ok "Ядро Steer установлено"
+    fi
+
+    # 2. AmneziaWG — для WARP.conf и интерфейса
+    _ast="$("$ZM_BACKEND" awg_status 2>/dev/null)"
+    if printf '%s' "$_ast" | grep -q '"installed":true'; then
+        ok "AmneziaWG уже установлен"
+    else
+        info "Устанавливаю AmneziaWG через Zapret Manager"
+        if ! _zm_steer_call awg_action awg install "" 600; then
+            err "Не удалось установить AmneziaWG (журнал: $ZM_JOB_DIR/awg.log)"
+            add_result fail "Steer + WARP"
+            return 1
+        fi
+        ok "AmneziaWG установлен"
+    fi
+
+    # 3. WARP.conf с нормальной зарубежной точкой входа (не DME и не engage-заглушка)
+    info "Создаю WARP.conf: подбираю зарубежную точку входа (не DME)"
+    _gen_ok=0
+    _zm_steer_call awg_action awg gen "std|auto" 240 && _gen_ok=1
+    _wep="$(_steer_warp_ep)"
+    if [ "$_gen_ok" != 1 ] || ! _steer_warp_ep_ok "$_wep"; then
+        [ -n "$_wep" ] && warn "Быстрый подбор дал «$_wep» — пробую с проверкой связи (это дольше)"
+        if _zm_steer_call awg_action awg gen "check" 600; then
+            _wep="$(_steer_warp_ep)"
+        fi
+    fi
+    if ! _steer_warp_ep_ok "$_wep"; then
+        err "Не удалось получить WARP.conf с зарубежной точкой входа (сейчас: ${_wep:-нет})"
+        err "Похоже, провайдер режет WARP или все точки ведут в РФ — повторите позже"
+        add_result fail "Steer + WARP"
+        return 1
+    fi
+    ok "WARP.conf создан, точка входа: $_wep"
+
+    # 4. Интерфейс AmneziaWG из WARP.conf
+    _wif="$(_steer_warp_iface_name)" || { err "Нет свободного имени для интерфейса WARP (warp…warp9)"; add_result fail "Steer + WARP"; return 1; }
+    if [ "$(uci -q get "network.$_wif.proto")" = "amneziawg" ]; then
+        info "Обновляю интерфейс AmneziaWG «$_wif» из WARP.conf"
+    else
+        info "Создаю интерфейс AmneziaWG «$_wif» из WARP.conf"
+    fi
+    _wconf="$(cat "$ZM_WARP_CONF" 2>/dev/null)"
+    if [ -z "$_wconf" ] || ! _zm_steer_call awg_action awg create "$_wif|0|1|$_wconf" 240; then
+        err "Не удалось создать интерфейс «$_wif» (журнал: $ZM_JOB_DIR/awg.log)"
+        add_result fail "Steer + WARP"
+        return 1
+    fi
+    if [ "$(uci -q get "network.$_wif.proto")" != "amneziawg" ]; then
+        err "Интерфейс «$_wif» не появился в network"
+        add_result fail "Steer + WARP"
+        return 1
+    fi
+
+    # 5. Проверка туннеля и узла: при необходимости подбираем другую точку
+    _test="$("$ZM_BACKEND" awg_action test "$_wif" 2>/dev/null)"
+    _tok="$(printf '%s' "$_test" | sed -n 's/.*"ok":\([a-z]*\).*/\1/p')"
+    _tcolo="$(printf '%s' "$_test" | sed -n 's/.*"colo":"\([^"]*\)".*/\1/p')"
+    if [ "$_tok" != "true" ] || _steer_colo_ru "$_tcolo"; then
+        warn "Точка $_wep не подошла (${_tcolo:-нет ответа}) — подбираю рабочую зарубежную точку"
+        if ! _zm_steer_call awg_action awg pick "$_wif" 300; then
+            err "Не удалось подобрать точку входа для «$_wif» (журнал: $ZM_JOB_DIR/awg.log)"
+            add_result fail "Steer + WARP"
+            return 1
+        fi
+        _test="$("$ZM_BACKEND" awg_action test "$_wif" 2>/dev/null)"
+        _tok="$(printf '%s' "$_test" | sed -n 's/.*"ok":\([a-z]*\).*/\1/p')"
+        _tcolo="$(printf '%s' "$_test" | sed -n 's/.*"colo":"\([^"]*\)".*/\1/p')"
+        if [ "$_tok" != "true" ] || _steer_colo_ru "$_tcolo"; then
+            err "Интерфейс «$_wif» не работает или ведёт в российский узел (${_tcolo:-?})"
+            add_result fail "Steer + WARP"
+            return 1
+        fi
+    fi
+    _wep_host="$(uci -q get "network.${_wif}_peer.endpoint_host")"
+    _wep_port="$(uci -q get "network.${_wif}_peer.endpoint_port")"
+    if [ -z "$_wep_host" ] || [ -z "$_wep_port" ]; then
+        err "У интерфейса «$_wif» нет точки входа"
+        add_result fail "Steer + WARP"
+        return 1
+    fi
+    case "$_wep_host" in *:*) _wep_fmt="[$_wep_host]" ;; *) _wep_fmt="$_wep_host" ;; esac
+    sed -i "s|^[[:space:]]*Endpoint[[:space:]]*=.*|Endpoint = ${_wep_fmt}:${_wep_port}|" "$ZM_WARP_CONF"
+    ok "Интерфейс «$_wif» работает: ${_wep_fmt}:${_wep_port}${_tcolo:+ (узел $_tcolo)}"
+
+    # 6. Steer: выход через этот интерфейс
+    info "Подключаю Steer к интерфейсу «$_wif»"
+    if ! _zm_steer_call steer_action steer warp_iface "$_wif" 300; then
+        err "Steer не смог подключиться через «$_wif» (журнал: $ZM_JOB_DIR/steer.log)"
+        add_result fail "Steer + WARP"
+        return 1
+    fi
+
+    # 7. Сервисы Telegram, WhatsApp, YouTube — через WARP
+    info "Выбираю сервисы для WARP: Telegram, WhatsApp, YouTube"
+    if ! _zm_steer_call steer_action steer lists "$ZM_STEER_SERVICES" 600; then
+        err "Не удалось применить выбор сервисов Steer (журнал: $ZM_JOB_DIR/steer.log)"
+        add_result fail "Steer + WARP"
+        return 1
+    fi
+    _miss=""
+    for _svc in telegram whatsapp youtube; do
+        grep -qxF "$_svc" "$ZM_STEER_SEL" 2>/dev/null || _miss="$_miss $_svc"
+    done
+    if [ -n "$_miss" ]; then
+        err "В списке выбранных сервисов Steer нет:$_miss"
+        add_result fail "Steer + WARP"
+        return 1
+    fi
+    _sst="$("$ZM_BACKEND" steer_status 2>/dev/null)"
+    if printf '%s' "$_sst" | grep -q "\"warp_iface\":\"$_wif\""; then
+        ok "Steer: Telegram, WhatsApp и YouTube идут через WARP ($_wif)"
+    else
+        warn "Сервисы выбраны, но Steer не подтвердил режим интерфейса «$_wif» — проверьте вкладку Steer"
+    fi
+    add_result ok "Steer + WARP"
+    return 0
+}
+
 # Выбрать имя файла из JSON-листинга GitHub: <json> <вхождение> [исключить]
 _pick_asset() {
     if [ -n "$3" ]; then
@@ -840,6 +1101,7 @@ run_feature() {
         dnsproxy)           install_dnsproxy ;;
         dnsproxy-config)    apply_dnsproxy_config ;;
         zapret)             install_zapret ;;
+        steer)              install_steer_warp ;;
         internet-detector)  install_internet_detector ;;
         luci-theme-koka)    install_koka_theme ;;
         zerotier)           install_zerotier ;;
@@ -870,6 +1132,7 @@ EOF
 
     install_dnsproxy
     install_zapret
+    install_steer_warp
     install_internet_detector
     install_koka_theme
     install_zerotier
