@@ -482,17 +482,13 @@ install_zapret() {
         add_result fail "Zapret Manager"
         return 1
     fi
-    # Установщик из форка сам применяет Koka-слой; если по какой-то причине
-    # не применил (нет /root/koka или z2-функций в mod/zapret.sh) — применяем здесь.
-    if [ -x /root/koka/install.sh ] && grep -q 'z2t_' /opt/zapret-manager-luci/mod/zapret.sh 2>/dev/null; then
-        ok "Koka-слой Zapret Manager применён установщиком"
+    # Всегда применяем Koka-слой из форка: установщик мог поставить базовую версию
+    # или слой устарел (новые доработки: DoH/dnsproxy, профили, Zapret2, автозапуск и т.д.).
+    info "Применяю Koka-слой из форка ($ZM_FORK_REPO): оформление, Zapret2, DoH (dnsproxy) и доработки"
+    if _zapret_koka_layer; then
+        ok "Koka-слой Zapret Manager применён"
     else
-        info "Применяю Koka-слой: оформление, карточки Zapret2, автофикс запуска Zapret2"
-        if _zapret_koka_layer; then
-            ok "Koka-слой Zapret Manager применён"
-        else
-            warn "Панель установлена, но Koka-слой не применился — лог: /tmp/koka-setup.log"
-        fi
+        warn "Панель установлена, но Koka-слой не применился — лог: /tmp/koka-setup.log"
     fi
     ok "Zapret Manager установлен"
     add_result ok "Zapret Manager"
