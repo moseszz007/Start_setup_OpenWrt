@@ -1255,68 +1255,83 @@ EOF
 }
 
 # ---------- Главный сценарий ----------
-choice=""
+run_selection() {
+    SELECTION=$(expand_selection "$1")
+    if [ -z "$SELECTION" ]; then
+        err "Ничего не выбрано"
+        return 1
+    fi
+
+    SUM_OK=0
+    SUM_FAIL=0
+    SUM_LINES=""
+
+    if [ "$SELECTION" = "ALL" ]; then
+        install_all
+    else
+        # обновление списков не нужно, если выбран только готовый конфиг dnsproxy
+        need_update=1
+        [ "$SELECTION" = " $((FEAT_START + 1))" ] && need_update=0
+
+        if [ "$need_update" = "1" ]; then
+            step "Обновляю списки пакетов ($PKG_MGR)"
+            if $UPDATE_CMD >/tmp/setup-update.log 2>&1; then
+                ok "Списки обновлены"
+            else
+                warn "Не удалось обновить списки — продолжаю"
+            fi
+            load_installed
+        fi
+
+        for num in $SELECTION; do
+            if [ "$num" -ge 1 ] && [ "$num" -le "$BASE_COUNT" ]; then
+                install_base_by_num "$num"
+            elif [ "$num" -ge "$FEAT_START" ] && [ "$num" -le "$MAX_NUM" ]; then
+                run_feature "$(feature_key_by_num "$num")"
+            else
+                err "Пункта $num нет (доступно 1-$MAX_NUM)"
+            fi
+        done
+    fi
+
+    # ---------- Итог ----------
+    echo ""
+    line
+    printf '%b  Итог%b\n' "$C_BLD" "$C_RST"
+    printf '%b\n' "$SUM_LINES"
+    echo ""
+    if [ "$SUM_FAIL" -eq 0 ]; then
+        printf '%b  Готово: успешно %s, ошибок нет%b\n' "$C_GRN" "$SUM_OK" "$C_RST"
+    else
+        printf '%b  Успешно: %s   С ошибками: %s%b\n' "$C_YEL" "$SUM_OK" "$SUM_FAIL" "$C_RST"
+    fi
+    line
+    return 0
+}
+
 if [ $# -gt 0 ]; then
     case "$1" in
         -h|--help) usage; exit 0 ;;
         -a|--all) choice="0" ;;
         *) choice="$*" ;;
     esac
-else
+    run_selection "$choice"
+    exit $?
+fi
+
+while true; do
     load_installed
     draw_menu
     printf '%bВыбор:%b ' "$C_BLD" "$C_RST"
-    read -r choice
-fi
+    read -r choice || exit 0
 
-case "$choice" in
-    "") echo "Выход."; exit 0 ;;
-    q|Q|quit|exit) echo "Выход."; exit 0 ;;
-esac
+    case "$choice" in
+        q|Q|quit|exit) echo "Выход."; exit 0 ;;
+        "") echo "Выход."; exit 0 ;;
+    esac
 
-SELECTION=$(expand_selection "$choice")
-if [ -z "$SELECTION" ]; then
-    err "Ничего не выбрано"
-    exit 1
-fi
-
-if [ "$SELECTION" = "ALL" ]; then
-    install_all
-else
-    # обновление списков не нужно, если выбран только готовый конфиг dnsproxy
-    need_update=1
-    [ "$SELECTION" = " $((FEAT_START + 1))" ] && need_update=0
-
-    if [ "$need_update" = "1" ]; then
-        step "Обновляю списки пакетов ($PKG_MGR)"
-        if $UPDATE_CMD >/tmp/setup-update.log 2>&1; then
-            ok "Списки обновлены"
-        else
-            warn "Не удалось обновить списки — продолжаю"
-        fi
-        load_installed
-    fi
-
-    for num in $SELECTION; do
-        if [ "$num" -ge 1 ] && [ "$num" -le "$BASE_COUNT" ]; then
-            install_base_by_num "$num"
-        elif [ "$num" -ge "$FEAT_START" ] && [ "$num" -le "$MAX_NUM" ]; then
-            run_feature "$(feature_key_by_num "$num")"
-        else
-            err "Пункта $num нет (доступно 1-$MAX_NUM)"
-        fi
-    done
-fi
-
-# ---------- Итог ----------
-echo ""
-line
-printf '%b  Итог%b\n' "$C_BLD" "$C_RST"
-printf '%b\n' "$SUM_LINES"
-echo ""
-if [ "$SUM_FAIL" -eq 0 ]; then
-    printf '%b  Готово: успешно %s, ошибок нет%b\n' "$C_GRN" "$SUM_OK" "$C_RST"
-else
-    printf '%b  Успешно: %s   С ошибками: %s%b\n' "$C_YEL" "$SUM_OK" "$SUM_FAIL" "$C_RST"
-fi
-line
+    run_selection "$choice"
+    echo ""
+    printf '%bНажмите Enter, чтобы вернуться в меню...%b' "$C_DIM" "$C_RST"
+    read -r _ || true
+done
