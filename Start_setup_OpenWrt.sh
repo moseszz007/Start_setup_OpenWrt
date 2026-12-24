@@ -756,14 +756,33 @@ install_steer_warp() {
         add_result fail "Steer + WARP"
         return 1
     fi
-    _sst="$("$ZM_BACKEND" steer_status 2>/dev/null)"
-    if printf '%s' "$_sst" | grep -q "\"warp_iface\":\"$_wif\""; then
-        ok "Steer: Telegram, WhatsApp и YouTube идут через WARP ($_wif)"
-    else
-        warn "Сервисы выбраны, но Steer не подтвердил режим интерфейса «$_wif» — проверьте вкладку Steer"
+    # 8. Применяем настройки, чтобы выбор интерфейса и списков точно вступил в силу
+    # (если Steer был остановлен, actions выше только сохранили конфиг без применения)
+    info "Применяю настройки Steer"
+    if ! _zm_steer_call steer_action steer apply "" 300; then
+        warn "Не удалось применить настройки Steer автоматически — откройте вкладку Steer и нажмите «Применить»"
     fi
-    add_result ok "Steer + WARP"
-    return 0
+
+    _sst="$("$ZM_BACKEND" steer_status 2>/dev/null)"
+    _ok_iface=0
+    _ok_lists=0
+    printf '%s' "$_sst" | grep -q "\"warp_iface\":\"$_wif\"" && _ok_iface=1
+    _miss=""
+    for _svc in telegram whatsapp youtube; do
+        grep -qxF "$_svc" "$ZM_STEER_SEL" 2>/dev/null || _miss="$_miss $_svc"
+    done
+    [ -z "$_miss" ] && _ok_lists=1
+
+    if [ "$_ok_iface" = "1" ] && [ "$_ok_lists" = "1" ]; then
+        ok "Steer: Telegram, WhatsApp и YouTube идут через WARP ($_wif)"
+        add_result ok "Steer + WARP"
+        return 0
+    fi
+
+    [ "$_ok_iface" != "1" ] && warn "Steer не подтвердил интерфейс «$_wif» как основной (проверьте вкладку Steer → WARP/интерфейс)"
+    [ "$_ok_lists" != "1" ] && warn "В Steer не отмечены сервисы:$_miss (проверьте вкладку Steer → Списки/Сервисы)"
+    add_result fail "Steer + WARP"
+    return 1
 }
 
 # Выбрать имя файла из JSON-листинга GitHub: <json> <вхождение> [исключить]
