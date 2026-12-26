@@ -85,7 +85,9 @@ FEATURES="
 dnsproxy|DNS Proxy: мой UI + готовый конфиг|luci-app-dnsproxy
 dnsproxy-config|Только применить готовый конфиг|
 zapret|Zapret Manager: обход блокировок|
-steer|Steer: Telegram, WhatsApp, YouTube через WARP|
+tg-rust|Rust (MTProto): установка из Zapret Manager + прозрачный режим|
+zapret2|Zapret 2: установка из Zapret Manager + Flowseal general (ALT4)|zapret2|
+steer|Steer: WhatsApp через WARP|
 internet-detector|Детектор интернета + русификатор|luci-app-internet-detector
 luci-theme-koka|Моя тема: скин и дашборд|luci-theme-koka
 zerotier|VPN: ZeroTier + моя панель LuCI|luci-app-zerotier
@@ -497,14 +499,14 @@ install_zapret() {
 # ---------- Steer + WARP через Zapret Manager ----------
 # Steer ставится из Zapret Manager, WARP.conf генерируется его же AmneziaWG
 # (точка входа подбирается зарубежной, российские узлы вроде DME отбрасываются),
-# из WARP.conf создаётся интерфейс AmneziaWG, после чего Telegram, WhatsApp и
-# YouTube направляются через него силами Steer.
+# из WARP.conf создаётся интерфейс AmneziaWG, после чего через него силами Steer
+# направляется только WhatsApp.
 ZM_BACKEND="${ZM_BACKEND:-/opt/zapret-manager-luci/backend.sh}"
 ZM_WARP_CONF="${ZM_WARP_CONF:-/root/WARP.conf}"
 ZM_AWG_OWNED="${ZM_AWG_OWNED:-/etc/zm-awg/owned}"
 ZM_STEER_SEL="${ZM_STEER_SEL:-/etc/zm-steer/services}"
 ZM_JOB_DIR="${ZM_JOB_DIR:-/tmp/zapret-manager-luci}"
-ZM_STEER_SERVICES="telegram,whatsapp,youtube"
+ZM_STEER_SERVICES="whatsapp"
 ZM_STEER_RU_COLOS="DME SVX LED KJA REN OVB KZN AER VVO"
 
 _zm_steer_job_running() {   # <job>
@@ -618,7 +620,7 @@ _steer_warp_ep_ok() {   # только конкретный IP:порт, не ho
 }
 
 install_steer_warp() {
-    step "Steer + WARP (Telegram, WhatsApp, YouTube)"
+    step "Steer + WARP (WhatsApp)"
     if [ ! -x "$ZM_BACKEND" ]; then
         err "Zapret Manager не установлен ($ZM_BACKEND) — Steer ставится из него"
         add_result fail "Steer + WARP"
@@ -740,15 +742,15 @@ install_steer_warp() {
         return 1
     fi
 
-    # 7. Сервисы Telegram, WhatsApp, YouTube — через WARP
-    info "Выбираю сервисы для WARP: Telegram, WhatsApp, YouTube"
+    # 7. Сервис WhatsApp — через WARP
+    info "Выбираю сервис для WARP: WhatsApp"
     if ! _zm_steer_call steer_action steer lists "$ZM_STEER_SERVICES" 600; then
         err "Не удалось применить выбор сервисов Steer (журнал: $ZM_JOB_DIR/steer.log)"
         add_result fail "Steer + WARP"
         return 1
     fi
     _miss=""
-    for _svc in telegram whatsapp youtube; do
+    for _svc in whatsapp; do
         grep -qxF "$_svc" "$ZM_STEER_SEL" 2>/dev/null || _miss="$_miss $_svc"
     done
     if [ -n "$_miss" ]; then
@@ -768,13 +770,13 @@ install_steer_warp() {
     _ok_lists=0
     printf '%s' "$_sst" | grep -q "\"warp_iface\":\"$_wif\"" && _ok_iface=1
     _miss=""
-    for _svc in telegram whatsapp youtube; do
+    for _svc in whatsapp; do
         grep -qxF "$_svc" "$ZM_STEER_SEL" 2>/dev/null || _miss="$_miss $_svc"
     done
     [ -z "$_miss" ] && _ok_lists=1
 
     if [ "$_ok_iface" = "1" ] && [ "$_ok_lists" = "1" ]; then
-        ok "Steer: Telegram, WhatsApp и YouTube идут через WARP ($_wif)"
+        ok "Steer: WhatsApp идёт через WARP ($_wif)"
         add_result ok "Steer + WARP"
         return 0
     fi
@@ -783,6 +785,73 @@ install_steer_warp() {
     [ "$_ok_lists" != "1" ] && warn "В Steer не отмечены сервисы:$_miss (проверьте вкладку Steer → Списки/Сервисы)"
     add_result fail "Steer + WARP"
     return 1
+}
+
+# ---------- Rust (MTProto) из Zapret Manager + прозрачный режим ----------
+install_tg_rust() {
+    step "Rust (MTProto) + прозрачный режим"
+    if [ ! -x "$ZM_BACKEND" ]; then
+        err "Zapret Manager не установлен ($ZM_BACKEND) — Rust ставится из него"
+        add_result fail "Rust (MTProto)"
+        return 1
+    fi
+    info "Устанавливаю Rust (MTProto) через Zapret Manager"
+    if ! _zm_steer_call tg_action tg_install_rust rust install "" 900; then
+        err "Не удалось установить Rust (MTProto) (журнал: $ZM_JOB_DIR/tg_install_rust.log)"
+        add_result fail "Rust (MTProto)"
+        return 1
+    fi
+    ok "Rust (MTProto) установлен"
+    _lan="$(uci -q get network.lan.device 2>/dev/null | awk '{print $1}')"
+    [ -n "$_lan" ] || _lan="br-lan"
+    _tx_args="--default-domains --cf-balance --cf-priority --cf-disable-tls --transparent"
+    [ "$_lan" != "br-lan" ] && _tx_args="$_tx_args --transparent-interface $_lan"
+    info "Включаю прозрачный режим Rust (интерфейс: $_lan)"
+    if ! _zm_steer_call tg_action tg_args rust "args=$_tx_args" 120; then
+        warn "Rust установлен, но прозрачный режим не включился — проверьте версию прокси, nft и iproute2"
+        add_result fail "Rust (MTProto)"
+        return 1
+    fi
+    ok "Rust (MTProto): прозрачный режим включён"
+    add_result ok "Rust (MTProto)"
+}
+
+# ---------- Zapret 2 из Zapret Manager + Flowseal general (ALT4) ----------
+install_zapret2() {
+    step "Zapret 2 + Flowseal general (ALT4)"
+    if [ ! -x "$ZM_BACKEND" ]; then
+        err "Zapret Manager не установлен ($ZM_BACKEND) — Zapret 2 ставится из него"
+        add_result fail "Zapret 2"
+        return 1
+    fi
+    info "Устанавливаю Zapret 2 через Zapret Manager (форк с доработками)"
+    if ! _zm_steer_call zapret2_action install_zapret2 install "" 1800; then
+        err "Не удалось установить Zapret 2 (журнал: $ZM_JOB_DIR/install_zapret2.log)"
+        add_result fail "Zapret 2"
+        return 1
+    fi
+    ok "Zapret 2 установлен"
+    info "Выбираю стратегию Flowseal general (ALT4)"
+    _fs2_out="$("$ZM_BACKEND" fs2_replace "general (ALT4).bat" "" "" "" "" "" "" "" 2>&1)" || true
+    _fs2_ok=0
+    case "$_fs2_out" in
+        *'"started":true'*)
+            if _zm_steer_job_wait fs2 900; then _fs2_ok=1; fi ;;
+        *'"ok":true'*)
+            _fs2_ok=1 ;;
+        *'"error"'*)
+            warn "Zapret Manager отклонил general (ALT4): $_fs2_out" ;;
+        *)
+            warn "Неожиданный ответ fs2_replace: $_fs2_out" ;;
+    esac
+    if [ "$_fs2_ok" = "1" ]; then
+        ok "Стратегия Flowseal general (ALT4) применена"
+        add_result ok "Zapret 2"
+    else
+        warn "Zapret 2 установлен, но стратегию general (ALT4) применить не удалось — выберите её в панели Flowseal"
+        add_result fail "Zapret 2"
+        return 1
+    fi
 }
 
 # Выбрать имя файла из JSON-листинга GitHub: <json> <вхождение> [исключить]
@@ -1128,6 +1197,8 @@ run_feature() {
         dnsproxy)           install_dnsproxy ;;
         dnsproxy-config)    apply_dnsproxy_config ;;
         zapret)             install_zapret ;;
+        tg-rust)            install_tg_rust ;;
+        zapret2)            install_zapret2 ;;
         steer)              install_steer_warp ;;
         internet-detector)  install_internet_detector ;;
         luci-theme-koka)    install_koka_theme ;;
@@ -1159,6 +1230,8 @@ EOF
 
     install_dnsproxy
     install_zapret
+    install_tg_rust
+    install_zapret2
     install_steer_warp
     install_internet_detector
     install_koka_theme
