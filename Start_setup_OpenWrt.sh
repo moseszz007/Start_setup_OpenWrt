@@ -87,7 +87,7 @@ dnsproxy-config|Только применить готовый конфиг|
 zapret|Zapret Manager: обход блокировок|
 tg-rust|Rust (MTProto): установка из Zapret Manager + прозрачный режим|
 zapret2|Zapret 2: установка из Zapret Manager + Flowseal general (ALT4)|zapret2|
-steer|Steer: WhatsApp через WARP|
+steer|Steer: WhatsApp через MASQUE|
 internet-detector|Детектор интернета + русификатор|luci-app-internet-detector
 luci-theme-koka|Моя тема: скин и дашборд|luci-theme-koka
 zerotier|VPN: ZeroTier + моя панель LuCI|luci-app-zerotier
@@ -496,18 +496,15 @@ install_zapret() {
     add_result ok "Zapret Manager"
 }
 
-# ---------- Steer + WARP через Zapret Manager ----------
-# Steer ставится из Zapret Manager, WARP.conf генерируется его же AmneziaWG
-# (точка входа подбирается зарубежной, российские узлы вроде DME отбрасываются),
-# из WARP.conf создаётся интерфейс AmneziaWG, после чего через него силами Steer
-# направляется только WhatsApp.
+# ---------- Steer + MASQUE через Zapret Manager ----------
+# Steer ставится из Zapret Manager, MASQUE (WARP через HTTP/3) панель
+# поднимает сама: регистрирует ключи P-256, включает выход и при необходимости
+# подбирает рабочий порт. Через MASQUE направляется только WhatsApp.
 ZM_BACKEND="${ZM_BACKEND:-/opt/zapret-manager-luci/backend.sh}"
-ZM_WARP_CONF="${ZM_WARP_CONF:-/root/WARP.conf}"
-ZM_AWG_OWNED="${ZM_AWG_OWNED:-/etc/zm-awg/owned}"
 ZM_STEER_SEL="${ZM_STEER_SEL:-/etc/zm-steer/services}"
 ZM_JOB_DIR="${ZM_JOB_DIR:-/tmp/zapret-manager-luci}"
 ZM_STEER_SERVICES="whatsapp"
-ZM_STEER_RU_COLOS="DME SVX LED KJA REN OVB KZN AER VVO"
+ZM_MASQUE_SET="port=443|server=162.159.198.1|sni=google.com|probe=1"
 
 _zm_steer_job_running() {   # <job>
     _zp="$(cat "$ZM_JOB_DIR/$1.pid" 2>/dev/null)"
@@ -558,7 +555,7 @@ _zm_steer_job_wait() {   # <job> <timeout> — печатает новые ст�
     return 1
 }
 
-_zm_steer_call() {   # <awg_action|steer_action> <job> <action> [mode] [timeout]
+_zm_steer_call() {   # <steer_action> <job> <action> [mode] [timeout]
     local fn="$1" job="$2" action="$3" mode="${4:-}" tmo="${5:-600}" resp emsg
     _zm_steer_job_ready "$job" || return 1
     if [ -n "$mode" ]; then
@@ -583,47 +580,11 @@ _zm_steer_call() {   # <awg_action|steer_action> <job> <action> [mode] [timeout]
     _zm_steer_job_wait "$job" "$tmo"
 }
 
-_steer_colo_ru() {
-    [ -n "$1" ] || return 1
-    case " $ZM_STEER_RU_COLOS " in *" $1 "*) return 0 ;; esac
-    return 1
-}
-
-_steer_warp_iface_name() {   # свободное имя warp / warp1..warp9 либо уже созданный панелью AmneziaWG
-    _sn="warp"; _si=0
-    while [ "$_si" -le 9 ]; do
-        if [ -z "$(uci -q get "network.$_sn")" ] && [ -z "$(uci -q get "network.${_sn}_peer")" ]; then
-            echo "$_sn"; return 0
-        fi
-        if [ "$(uci -q get "network.$_sn.proto")" = "amneziawg" ] && grep -qxF "$_sn" "$ZM_AWG_OWNED" 2>/dev/null; then
-            echo "$_sn"; return 0
-        fi
-        _si=$((_si + 1)); _sn="warp$_si"
-    done
-    return 1
-}
-
-_steer_warp_ep() {
-    sed -n 's/^[[:space:]]*Endpoint[[:space:]]*=[[:space:]]*//p' "$ZM_WARP_CONF" 2>/dev/null | head -n 1 | tr -d '\r'
-}
-
-_steer_warp_peer() {   # <iface> — именованная ${iface}_peer или анонимная секция amneziawg_<iface>
-    if [ -n "$(uci -q get "network.$1_peer")" ]; then
-        echo "$1_peer"
-    else
-        uci -q -X show network 2>/dev/null | sed -n "s/^network\.\([^.=]*\)=amneziawg_$1\$/\1/p" | head -n 1
-    fi
-}
-
-_steer_warp_ep_ok() {   # только конкретный IP:порт, не hostname вроде engage.cloudflareclient.com
-    printf '%s' "$1" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+:[0-9]+$'
-}
-
-install_steer_warp() {
-    step "Steer + WARP (WhatsApp)"
+install_steer_masque() {
+    step "Steer + MASQUE (WhatsApp)"
     if [ ! -x "$ZM_BACKEND" ]; then
         err "Zapret Manager не установлен ($ZM_BACKEND) — Steer ставится из него"
-        add_result fail "Steer + WARP"
+        add_result fail "Steer + MASQUE"
         return 1
     fi
 
@@ -635,155 +596,65 @@ install_steer_warp() {
         info "Устанавливаю ядро Steer через Zapret Manager"
         if ! _zm_steer_call steer_action steer install latest 900; then
             err "Не удалось установить Steer (журнал: $ZM_JOB_DIR/steer.log)"
-            add_result fail "Steer + WARP"
+            add_result fail "Steer + MASQUE"
             return 1
         fi
         _sst="$("$ZM_BACKEND" steer_status 2>/dev/null)"
         if ! printf '%s' "$_sst" | grep -q '"installed":true'; then
             err "Steer не установился (журнал: $ZM_JOB_DIR/steer.log)"
-            add_result fail "Steer + WARP"
+            add_result fail "Steer + MASQUE"
             return 1
         fi
         ok "Ядро Steer установлено"
     fi
 
-    # 2. AmneziaWG — для WARP.conf и интерфейса
-    _ast="$("$ZM_BACKEND" awg_status 2>/dev/null)"
-    if printf '%s' "$_ast" | grep -q '"installed":true'; then
-        ok "AmneziaWG уже установлен"
-    else
-        info "Устанавливаю AmneziaWG через Zapret Manager"
-        if ! _zm_steer_call awg_action awg install "" 600; then
-            err "Не удалось установить AmneziaWG (журнал: $ZM_JOB_DIR/awg.log)"
-            add_result fail "Steer + WARP"
-            return 1
-        fi
-        ok "AmneziaWG установлен"
-    fi
-
-    # 3. WARP.conf с нормальной зарубежной точкой входа (не DME и не engage-заглушка)
-    info "Создаю WARP.conf: подбираю зарубежную точку входа (не DME)"
-    _gen_ok=0
-    _zm_steer_call awg_action awg gen "std|auto" 240 && _gen_ok=1
-    _wep="$(_steer_warp_ep)"
-    if [ "$_gen_ok" != 1 ] || ! _steer_warp_ep_ok "$_wep"; then
-        [ -n "$_wep" ] && warn "Быстрый подбор дал «$_wep» — пробую с проверкой связи (это дольше)"
-        if _zm_steer_call awg_action awg gen "check" 600; then
-            _wep="$(_steer_warp_ep)"
-        fi
-    fi
-    if ! _steer_warp_ep_ok "$_wep"; then
-        err "Не удалось получить WARP.conf с зарубежной точкой входа (сейчас: ${_wep:-нет})"
-        err "Похоже, провайдер режет WARP или все точки ведут в РФ — повторите позже"
-        add_result fail "Steer + WARP"
-        return 1
-    fi
-    ok "WARP.conf создан, точка входа: $_wep"
-
-    # 4. Интерфейс AmneziaWG из WARP.conf
-    _wif="$(_steer_warp_iface_name)" || { err "Нет свободного имени для интерфейса WARP (warp…warp9)"; add_result fail "Steer + WARP"; return 1; }
-    if [ "$(uci -q get "network.$_wif.proto")" = "amneziawg" ]; then
-        info "Обновляю интерфейс AmneziaWG «$_wif» из WARP.conf"
-    else
-        info "Создаю интерфейс AmneziaWG «$_wif» из WARP.conf"
-    fi
-    _wconf="$(cat "$ZM_WARP_CONF" 2>/dev/null)"
-    if [ -z "$_wconf" ] || ! _zm_steer_call awg_action awg create "$_wif|0|1|$_wconf" 240; then
-        err "Не удалось создать интерфейс «$_wif» (журнал: $ZM_JOB_DIR/awg.log)"
-        add_result fail "Steer + WARP"
-        return 1
-    fi
-    if [ "$(uci -q get "network.$_wif.proto")" != "amneziawg" ]; then
-        err "Интерфейс «$_wif» не появился в network"
-        add_result fail "Steer + WARP"
-        return 1
-    fi
-
-    # 5. Проверка туннеля и узла: при необходимости подбираем другую точку
-    _test="$("$ZM_BACKEND" awg_action test "$_wif" 2>/dev/null)"
-    _tok="$(printf '%s' "$_test" | sed -n 's/.*"ok":\([a-z]*\).*/\1/p')"
-    _tcolo="$(printf '%s' "$_test" | sed -n 's/.*"colo":"\([^"]*\)".*/\1/p')"
-    if [ "$_tok" != "true" ] || _steer_colo_ru "$_tcolo"; then
-        warn "Точка $_wep не подошла (${_tcolo:-нет ответа}) — подбираю рабочую зарубежную точку"
-        if ! _zm_steer_call awg_action awg pick "$_wif" 300; then
-            err "Не удалось подобрать точку входа для «$_wif» (журнал: $ZM_JOB_DIR/awg.log)"
-            add_result fail "Steer + WARP"
-            return 1
-        fi
-        _test="$("$ZM_BACKEND" awg_action test "$_wif" 2>/dev/null)"
-        _tok="$(printf '%s' "$_test" | sed -n 's/.*"ok":\([a-z]*\).*/\1/p')"
-        _tcolo="$(printf '%s' "$_test" | sed -n 's/.*"colo":"\([^"]*\)".*/\1/p')"
-        if [ "$_tok" != "true" ] || _steer_colo_ru "$_tcolo"; then
-            err "Интерфейс «$_wif» не работает или ведёт в российский узел (${_tcolo:-?})"
-            add_result fail "Steer + WARP"
-            return 1
-        fi
-    fi
-    _wpeer="$(_steer_warp_peer "$_wif")"
-    _wep_host=""; _wep_port=""
-    if [ -n "$_wpeer" ]; then
-        _wep_host="$(uci -q get "network.$_wpeer.endpoint_host")"
-        _wep_port="$(uci -q get "network.$_wpeer.endpoint_port")"
-    fi
-    if [ -z "$_wep_host" ] || [ -z "$_wep_port" ]; then
-        err "У интерфейса «$_wif» нет точки входа"
-        add_result fail "Steer + WARP"
-        return 1
-    fi
-    case "$_wep_host" in *:*) _wep_fmt="[$_wep_host]" ;; *) _wep_fmt="$_wep_host" ;; esac
-    sed -i "s|^[[:space:]]*Endpoint[[:space:]]*=.*|Endpoint = ${_wep_fmt}:${_wep_port}|" "$ZM_WARP_CONF"
-    ok "Интерфейс «$_wif» работает: ${_wep_fmt}:${_wep_port}${_tcolo:+ (узел $_tcolo)}"
-
-    # 6. Steer: выход через этот интерфейс
-    info "Подключаю Steer к интерфейсу «$_wif»"
-    if ! _zm_steer_call steer_action steer warp_iface "$_wif" 300; then
-        err "Steer не смог подключиться через «$_wif» (журнал: $ZM_JOB_DIR/steer.log)"
-        add_result fail "Steer + WARP"
-        return 1
-    fi
-
-    # 7. Сервис WhatsApp — через WARP
-    info "Выбираю сервис для WARP: WhatsApp"
+    # 2. Сервис WhatsApp в списке Steer (нужен до включения MASQUE)
+    info "Выбираю сервис для Steer: WhatsApp"
     if ! _zm_steer_call steer_action steer lists "$ZM_STEER_SERVICES" 600; then
         err "Не удалось применить выбор сервисов Steer (журнал: $ZM_JOB_DIR/steer.log)"
-        add_result fail "Steer + WARP"
+        add_result fail "Steer + MASQUE"
         return 1
     fi
-    _miss=""
-    for _svc in whatsapp; do
-        grep -qxF "$_svc" "$ZM_STEER_SEL" 2>/dev/null || _miss="$_miss $_svc"
-    done
-    if [ -n "$_miss" ]; then
-        err "В списке выбранных сервисов Steer нет:$_miss"
-        add_result fail "Steer + WARP"
+    if ! grep -qxF whatsapp "$ZM_STEER_SEL" 2>/dev/null; then
+        err "В списке выбранных сервисов Steer нет: whatsapp"
+        add_result fail "Steer + MASQUE"
         return 1
-    fi
-    # 8. Применяем настройки, чтобы выбор интерфейса и списков точно вступил в силу
-    # (если Steer был остановлен, actions выше только сохранили конфиг без применения)
-    info "Применяю настройки Steer"
-    if ! _zm_steer_call steer_action steer apply "" 300; then
-        warn "Не удалось применить настройки Steer автоматически — откройте вкладку Steer и нажмите «Применить»"
     fi
 
+    # 3. Штатные настройки MASQUE: точка входа Cloudflare, порт 443, SNI google.com.
+    # Если 443 режется провайдером, регистрация сама подберёт рабочий порт.
+    info "Сохраняю настройки MASQUE (162.159.198.1, порт 443, SNI google.com)"
+    if ! _zm_steer_call steer_action steer masque_set "$ZM_MASQUE_SET" 300; then
+        warn "Настройки MASQUE сохранены не полностью — продолжаю регистрацию"
+    fi
+
+    # 4. Ключи MASQUE, включение выхода и применение
+    info "Подключаю MASQUE (регистрирую ключи WARP и поднимаю туннель)"
+    if ! _zm_steer_call steer_action steer masque_register "" 900; then
+        err "Не удалось подключить MASQUE (журнал: $ZM_JOB_DIR/steer.log)"
+        add_result fail "Steer + MASQUE"
+        return 1
+    fi
+
+    # 5. Проверка: выход MASQUE включён, ключи есть, Steer запущен, WhatsApp выбран
     _sst="$("$ZM_BACKEND" steer_status 2>/dev/null)"
-    _ok_iface=0
-    _ok_lists=0
-    printf '%s' "$_sst" | grep -q "\"warp_iface\":\"$_wif\"" && _ok_iface=1
-    _miss=""
-    for _svc in whatsapp; do
-        grep -qxF "$_svc" "$ZM_STEER_SEL" 2>/dev/null || _miss="$_miss $_svc"
-    done
-    [ -z "$_miss" ] && _ok_lists=1
+    _ok_exit=0; _ok_mq=0; _ok_run=0; _ok_lists=0
+    printf '%s' "$_sst" | grep -q '"exit":"masque"' && _ok_exit=1
+    printf '%s' "$_sst" | grep -q '"masque":{"on":true,"have":true' && _ok_mq=1
+    printf '%s' "$_sst" | grep -q '"steer_running":true' && _ok_run=1
+    grep -qxF whatsapp "$ZM_STEER_SEL" 2>/dev/null && _ok_lists=1
 
-    if [ "$_ok_iface" = "1" ] && [ "$_ok_lists" = "1" ]; then
-        ok "Steer: WhatsApp идёт через WARP ($_wif)"
-        add_result ok "Steer + WARP"
+    if [ "$_ok_exit" = "1" ] && [ "$_ok_mq" = "1" ] && [ "$_ok_run" = "1" ] && [ "$_ok_lists" = "1" ]; then
+        ok "Steer: WhatsApp идёт через MASQUE"
+        add_result ok "Steer + MASQUE"
         return 0
     fi
 
-    [ "$_ok_iface" != "1" ] && warn "Steer не подтвердил интерфейс «$_wif» как основной (проверьте вкладку Steer → WARP/интерфейс)"
-    [ "$_ok_lists" != "1" ] && warn "В Steer не отмечены сервисы:$_miss (проверьте вкладку Steer → Списки/Сервисы)"
-    add_result fail "Steer + WARP"
+    [ "$_ok_exit" != "1" ] && warn "Steer не подтвердил выход через MASQUE (проверьте вкладку Steer → Подключение)"
+    [ "$_ok_mq" != "1" ] && warn "MASQUE не активен или ключи не получены (Steer → Подключение → MASQUE)"
+    [ "$_ok_run" != "1" ] && warn "Steer не запущен (проверьте вкладку Steer)"
+    [ "$_ok_lists" != "1" ] && warn "В Steer не отмечен сервис whatsapp"
+    add_result fail "Steer + MASQUE"
     return 1
 }
 
@@ -1199,7 +1070,7 @@ run_feature() {
         zapret)             install_zapret ;;
         tg-rust)            install_tg_rust ;;
         zapret2)            install_zapret2 ;;
-        steer)              install_steer_warp ;;
+        steer)              install_steer_masque ;;
         internet-detector)  install_internet_detector ;;
         luci-theme-koka)    install_koka_theme ;;
         zerotier)           install_zerotier ;;
@@ -1232,7 +1103,7 @@ EOF
     install_zapret
     install_tg_rust
     install_zapret2
-    install_steer_warp
+    install_steer_masque
     install_internet_detector
     install_koka_theme
     install_zerotier
