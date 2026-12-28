@@ -1,4 +1,4 @@
-# Start_setup_OpenWrt 2.1
+# Start_setup_OpenWrt 2.2
 
 Установщик пакетов и утилит для OpenWrt (24.10 / 25.12, `opkg` и `apk`).
 
@@ -55,7 +55,7 @@ API используется только если прямая ссылка н�
 11. Zapret Manager.
 12. Rust (MTProto) из Zapret Manager + прозрачный режим.
 13. Zapret 2 + Flowseal general (ALT4) + доработки YouTube/Shorts, DNS-feed, QUIC-блок.
-14. Steer: WhatsApp через MASQUE (WARP через HTTP/3): Steer и подключение MASQUE ставятся из Zapret Manager, трафик WhatsApp идёт через MASQUE.
+14. Steer: WhatsApp и свой список доменов через MASQUE (WARP через HTTP/3): Steer и подключение MASQUE ставятся из Zapret Manager, трафик WhatsApp и своего списка (rutor.is, rutor.info, 2ip.io, googlevideo.com) идёт через MASQUE.
 15. Internet Detector с русификатором.
 16. Тема Koka Modern.
 17. ZeroTier: демон + моя панель LuCI + мастер настройки (см. ниже).
@@ -66,7 +66,10 @@ API используется только если прямая ссылка н�
 Пункт 14 выполняется и в режиме «Установить всё» (сразу после Zapret Manager):
 Steer ставится из Zapret Manager, затем панель регистрирует ключи MASQUE
 (Cloudflare WARP через HTTP/3), включает выход MASQUE и направляет через него
-только WhatsApp; если порт 443 недоступен, панель сама подбирает рабочий порт.
+WhatsApp и свой список доменов (custom: rutor.is, rutor.info, 2ip.io,
+googlevideo.com); если порт 443 недоступен, панель сама подбирает рабочий порт.
+Свой список сохраняется в `/etc/zm-steer/user/custom.lst` до выбора сервисов,
+затем в Steer отмечаются сервисы `whatsapp` и `custom`.
 
 ## Доработки DNS и Zapret 2
 

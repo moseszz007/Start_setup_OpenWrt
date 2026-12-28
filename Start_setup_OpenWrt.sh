@@ -11,7 +11,7 @@
 #    sh Start_setup_OpenWrt.sh --all    # установить всё
 # ============================================================
 
-APP_VER="2.1"
+APP_VER="2.2"
 
 # ---------- Цвета (только в терминале) ----------
 if [ -t 1 ]; then
@@ -87,7 +87,7 @@ dnsproxy-config|Только применить готовый конфиг|
 zapret|Zapret Manager: обход блокировок|
 tg-rust|Rust (MTProto): установка из Zapret Manager + прозрачный режим|
 zapret2|Zapret 2: установка из Zapret Manager + Flowseal general (ALT4)|zapret2|
-steer|Steer: WhatsApp через MASQUE|
+steer|Steer: WhatsApp и свой список через MASQUE|
 internet-detector|Детектор интернета + русификатор|luci-app-internet-detector
 luci-theme-koka|Моя тема: скин и дашборд|luci-theme-koka
 zerotier|VPN: ZeroTier + моя панель LuCI|luci-app-zerotier
@@ -489,11 +489,17 @@ install_zapret() {
 # ---------- Steer + MASQUE через Zapret Manager ----------
 # Steer ставится из Zapret Manager, MASQUE (WARP через HTTP/3) панель
 # поднимает сама: регистрирует ключи P-256, включает выход и при необходимости
-# подбирает рабочий порт. Через MASQUE направляется только WhatsApp.
+# подбирает рабочий порт. Через MASQUE идут WhatsApp и свой список доменов
+# (custom: rutor.is, rutor.info, 2ip.io, googlevideo.com).
 ZM_BACKEND="${ZM_BACKEND:-/opt/zapret-manager-luci/backend.sh}"
 ZM_STEER_SEL="${ZM_STEER_SEL:-/etc/zm-steer/services}"
 ZM_JOB_DIR="${ZM_JOB_DIR:-/tmp/zapret-manager-luci}"
-ZM_STEER_SERVICES="whatsapp"
+ZM_STEER_SERVICES="whatsapp,custom"
+ZM_STEER_CUSTOM_FILE="${ZM_STEER_CUSTOM_FILE:-/etc/zm-steer/user/custom.lst}"
+ZM_CUSTOM_DOMAINS="rutor.is
+rutor.info
+2ip.io
+googlevideo.com"
 ZM_MASQUE_SET="port=443|server=162.159.198.1|sni=google.com|probe=1"
 
 _zm_steer_job_running() {   # <job>
@@ -571,7 +577,7 @@ _zm_steer_call() {   # <steer_action> <job> <action> [mode] [timeout]
 }
 
 install_steer_masque() {
-    step "Steer + MASQUE (WhatsApp)"
+    step "Steer + MASQUE (WhatsApp + свой список)"
     if [ ! -x "$ZM_BACKEND" ]; then
         err "Zapret Manager не установлен ($ZM_BACKEND) — Steer ставится из него"
         add_result fail "Steer + MASQUE"
@@ -598,8 +604,17 @@ install_steer_masque() {
         ok "Ядро Steer установлено"
     fi
 
-    # 2. Сервис WhatsApp в списке Steer (нужен до включения MASQUE)
-    info "Выбираю сервис для Steer: WhatsApp"
+    # 2. Свой список доменов (custom): сохраняем до выбора сервисов, иначе
+    #    панель не даст отметить custom (пустой список она не выбирает).
+    info "Сохраняю свой список доменов Steer: rutor.is, rutor.info, 2ip.io, googlevideo.com"
+    if ! _zm_steer_call steer_action steer list_set "custom|$ZM_CUSTOM_DOMAINS" 600; then
+        err "Не удалось сохранить свой список доменов Steer (журнал: $ZM_JOB_DIR/steer.log)"
+        add_result fail "Steer + MASQUE"
+        return 1
+    fi
+
+    # 3. Сервисы WhatsApp и свой список (custom) в списке Steer (нужны до включения MASQUE)
+    info "Выбираю сервисы для Steer: WhatsApp + свой список"
     if ! _zm_steer_call steer_action steer lists "$ZM_STEER_SERVICES" 600; then
         err "Не удалось применить выбор сервисов Steer (журнал: $ZM_JOB_DIR/steer.log)"
         add_result fail "Steer + MASQUE"
@@ -610,15 +625,20 @@ install_steer_masque() {
         add_result fail "Steer + MASQUE"
         return 1
     fi
+    if ! grep -qxF custom "$ZM_STEER_SEL" 2>/dev/null; then
+        err "В списке выбранных сервисов Steer нет: custom"
+        add_result fail "Steer + MASQUE"
+        return 1
+    fi
 
-    # 3. Штатные настройки MASQUE: точка входа Cloudflare, порт 443, SNI google.com.
+    # 4. Штатные настройки MASQUE: точка входа Cloudflare, порт 443, SNI google.com.
     # Если 443 режется провайдером, регистрация сама подберёт рабочий порт.
     info "Сохраняю настройки MASQUE (162.159.198.1, порт 443, SNI google.com)"
     if ! _zm_steer_call steer_action steer masque_set "$ZM_MASQUE_SET" 300; then
         warn "Настройки MASQUE сохранены не полностью — продолжаю регистрацию"
     fi
 
-    # 4. Ключи MASQUE, включение выхода и применение
+    # 5. Ключи MASQUE, включение выхода и применение
     info "Подключаю MASQUE (регистрирую ключи WARP и поднимаю туннель)"
     if ! _zm_steer_call steer_action steer masque_register "" 900; then
         err "Не удалось подключить MASQUE (журнал: $ZM_JOB_DIR/steer.log)"
@@ -626,16 +646,18 @@ install_steer_masque() {
         return 1
     fi
 
-    # 5. Проверка: выход MASQUE включён, ключи есть, Steer запущен, WhatsApp выбран
+    # 6. Проверка: выход MASQUE включён, ключи есть, Steer запущен, WhatsApp и свой список выбраны
     _sst="$("$ZM_BACKEND" steer_status 2>/dev/null)"
-    _ok_exit=0; _ok_mq=0; _ok_run=0; _ok_lists=0
+    _ok_exit=0; _ok_mq=0; _ok_run=0; _ok_lists=0; _ok_custom=0; _ok_dom=0
     printf '%s' "$_sst" | grep -q '"exit":"masque"' && _ok_exit=1
     printf '%s' "$_sst" | grep -q '"masque":{"on":true,"have":true' && _ok_mq=1
     printf '%s' "$_sst" | grep -q '"steer_running":true' && _ok_run=1
     grep -qxF whatsapp "$ZM_STEER_SEL" 2>/dev/null && _ok_lists=1
+    grep -qxF custom "$ZM_STEER_SEL" 2>/dev/null && _ok_custom=1
+    grep -qxF googlevideo.com "$ZM_STEER_CUSTOM_FILE" 2>/dev/null && _ok_dom=1
 
-    if [ "$_ok_exit" = "1" ] && [ "$_ok_mq" = "1" ] && [ "$_ok_run" = "1" ] && [ "$_ok_lists" = "1" ]; then
-        ok "Steer: WhatsApp идёт через MASQUE"
+    if [ "$_ok_exit" = "1" ] && [ "$_ok_mq" = "1" ] && [ "$_ok_run" = "1" ] && [ "$_ok_lists" = "1" ] && [ "$_ok_custom" = "1" ] && [ "$_ok_dom" = "1" ]; then
+        ok "Steer: WhatsApp и свой список идут через MASQUE"
         add_result ok "Steer + MASQUE"
         return 0
     fi
@@ -644,6 +666,8 @@ install_steer_masque() {
     [ "$_ok_mq" != "1" ] && warn "MASQUE не активен или ключи не получены (Steer → Подключение → MASQUE)"
     [ "$_ok_run" != "1" ] && warn "Steer не запущен (проверьте вкладку Steer)"
     [ "$_ok_lists" != "1" ] && warn "В Steer не отмечен сервис whatsapp"
+    [ "$_ok_custom" != "1" ] && warn "В Steer не отмечен свой список (custom)"
+    [ "$_ok_dom" != "1" ] && warn "Свой список Steer не содержит googlevideo.com"
     add_result fail "Steer + MASQUE"
     return 1
 }
