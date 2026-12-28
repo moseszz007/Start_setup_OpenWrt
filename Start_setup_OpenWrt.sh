@@ -346,20 +346,16 @@ config dnsproxy 'private_rdns'
 	option enabled '0'
 	list upstream '127.0.0.1:53'
 
+# DNS: РФ-домены -> Яндекс; остальное -> AliDNS DoQ (DoH на этом провайдере зависает);
+# домены сервисов из списка ниже -> magicdns (нужны рабочие не-RU IP).
+# Старые 9.9.9.9/doh.sb/malw.link убраны.
 config dnsproxy 'servers'
-	list bootstrap '1.1.1.1'
-	list bootstrap '9.9.9.9'
+	list bootstrap '223.5.5.5'
+	list bootstrap '223.6.6.6'
 	list upstream '[/ru/xn--p1ai/]77.88.8.1'
-	list upstream '[/openwrt.org/]1.1.1.1'
 	list upstream '[/ru/xn--p1ai/]77.88.8.8'
-	list upstream '[/37signals.com/aave.com/access.broadcom.com/adobe.io/affinity.studio/ai.google.dev/aicode.googleapis.com/aida.googleapis.com/aisandbox-pa.googleapis.com/aistudio.google.com/aitestkitchen.withgoogle.com/alkalicore-pa.clients6.google.com/alkalimakersuite-pa.clients6.google.com/amd.com/analog.com/anthropic.com/antigravity-pa.googleapis.com/antigravity-unleash.goog/antigravity.google/antigravity.googleapis.com/api-sg-central.trae.ai/api.cdnlibs.org/api.fitbit.com/api.groq.com/api.home-connect.com/api.imgur.com/api.jetbrains.ai/api.radarr.video/api.trae.ai/api.workos.com/api16-normal-alisg.mchost.guru/api2.cursor.sh/api3.cursor.sh/api4.cursor.sh/api5.cursor.sh/apis.google.com/app.zerossl.com/appcatalyst.pa.googleapis.com/arduino.cc/arkoselabs.com/arrow.com/assistant-s3-pa.googleapis.com/astockcdn.net/atlassian.com/audacy.com/auth.xboxlive.com/authenticate.cursor.sh/authenticator.cursor.sh/autodesk.com/autodesk.net/avast.com/avast.ru/aybest.xyz/badoo.app/badoo.com/badoocdn.com/bard.google.com/basecamp.com/basecampapi.com/behance.net/bestbuy.com/bike-components.de/bike24.com/blogs.sap.com/brave.com/buf.build/build.nvidia.com/builds.parsec.app/bumble.com/buymeacoffee.com/camelai.com/canva-apps.com/canva.com/canva.dev/capcut.com/cdn.web-platform.io/cerebras.ai/cgtrader.com/chaos.com/chatgpt.com/chatgpt.site/chess.com/cici.com/ciscobinary.openh264.org/claude.ai/claude.com/claudemcpclient.com/claudeusercontent.com/clickup.com/cms-images.mmst.eu/codeium.com/community.sap.com/consent.trustarc.com/console.groq.com/console.neon.tech/controlplane.tailscale.com/copilot.microsoft.com/coreweave.com/corsair.com/crunchyroll.com/cummins.com/cursor-cdn.com/cursor.com/cursorvm.com/daily-cloudcode-pa.googleapis.com/datastudio.google.com/deepl.app/deepl.com/deepmind.com/deepmind.google/deezer.com/dell.com/dellcdn.com/deniko.xyz/designer.microsoft.com/designify.com/developer.nvidia.com/developerprofiles-pa.googleapis.com/digikey.com/digikeyassets.com/dl.teamviewer.com/dnsspeedtest.online/dola.com/download.teamviewer.com/download.todesktop.com/dr.miromind.ai/dtm8.dinamicagenerale.com/dyson.com/dyson.de/dyson.se/ecosia.org/ecs.office.com/edgeservices.bing.com/efsanetv.xyz/elevenlabs.io/elevenmusic.io/elevenreader.io/elgato.com/elmastvnet.xyz/eneba.com/enscape3d.com/etsy.com/eu.posthog.com/euro.com.pl/evike.com/eyyo.xyz/f00.esfr.pl/files-s2pb.pbsync.com/files.manuscdn.com/fitbit-pa.googleapis.com/fitbit.google.com/fitbitvestibuleshim-pa.googleapis.com/flow.google/flow.google.com/flowmusic.app/fmhy.net/formula1.com/framer.com/freakhosting.com/g2a.com/game8.co/game8.co.jp/game8.jp/gamestop.com/geller-pa.googleapis.com/gemini.google/gemini.google.com/geminiweb-pa.clients.google.com/geminiweb-pa.clients6.google.com/generativeai.google/generativelanguage.googleapis.com/genspark.ai/geolocation.onetrust.com/gql.twitch.tv/grok.com/grok.x.com/gssv-play-prod.xboxlive.com/guidedhacking.com/guilded.gg/hapi.hentaicdn.org/hume.ai/ikea.com/images.contentstack.io/img.modivo.cloud/inceptionlabs.ai/indeed.com/intel.com/intel.de/intel.se/iperf3serverlist.net/jetbrains.com/jetbrains.space/jules.google/jules.google.com/kaleido.ai/knowledge.broadcom.com/labs.google/labs.google.com/labstailwind.pa.googleapis.com/last.fm/lego.com/linear.app/linguee.com/lookerstudio.google.com/m3u.in/madmapper.com/make.com/makersuite.google.com/makita.ca/makita.cl/makita.co.nz/makita.com.au/makita.com.kh/makita.com.tw/makita.sk/makita.ua/makitalatinamerica.com/malwarebytes.com/manus.im/manybooks.net/marketplace.cursorapi.com/mediaexpert.pl/mediamarkt.pl/meta.ai/microcenter.com/microchip.com/minicircuits.com/miro.com/misterfpga.org/modivo.pl/mongodb.com/monica.im/mouser.com/myjetbrains.com/n8n.cloud/naukimg.com/naukri.com/ndi.tv/ndi.video/netapp.com/ngc.nvidia.com/notebook-pa.googleapis.com/notebook.google/notebook.google.com/notebooklm-pa.googleapis.com/notebooklm.google/notebooklm.google.com/notion.com/notion.so/o.pki.goog/oaistatic.com/oaiusercontent.com/octanorm.com/octanorm.expo.shop/old.yummyani.me/opal.google/opal.google.com/opal.withgoogle.com/openai.com/opencode.ai/openrouter.ai/oracle.com/padi.com/pandasecurity.com/panic.com/pcmag.com/people-pa.clients6.google.com/pi.ai/platform.parallel.ai/play.date/playground.google/powertoolsuk.co.uk/ppkas.com/pr0gramm.com/proactivebackend-pa.googleapis.com/profile.broadcom.com/promods.net/prowlarr.servarr.com/pump.fun/qoder.com/qualtrics.com/qwant.com/remove.bg/repo42.cursor.sh/res.cloudinary.com/reve.art/reve.com/rewards.bing.com/robinfrontend-pa.googleapis.com/romsgames.net/scdn.co/scribd.com/scribdassets.com/se.com/securitytrails.com/signaler-pa.clients6.google.com/singlekey-id.com/sketchup.com/slack-core.com/slack-edge.com/slack.com/slackb.com/spotify.com/spotify.dev/squareup.com/stitch.withgoogle.com/strava.com/superpharm.eu/superpharm.pl/support.broadcom.com/sydney.bing.com/tableau.com/ti.com/titlestorage.xboxlive.com/tokenharbor.ai/trae-api-sg.mchost.guru/tria.ge/trimble.com/trueachievements.com/truthsocial.com/tuta.com/uainvest.com.ua/ultimaker.com/unscreen.com/us-asia.gcpp.cursor.sh/us-eu.gcpp.cursor.sh/us-only.gcpp.cursor.sh/users.wix.com/usher.ttvnw.net/vipvera.com/w-x.co/waa-pa.clients6.google.com/wbagora.com/wbgames.com/weather.com/web.archive.org/webchannel-alkalimakersuite-pa.clients6.google.com/weborama.nl/whimsical.com/windguru.cz/windsurf.com/wise.com/ws.audioscrobbler.com/wund.com/wunderground.com/wxug.com/x.ai/xboxdesignlab.xbox.com/xerox.com/xiaomi.eu/yeggi.com/yupp.ai/zapier-deployment.com/zapier.com/]https://dns.malw.link/dns-query'
 	list upstream '[/37signals.com/aave.com/access.broadcom.com/adobe.io/affinity.studio/ai.google.dev/aicode.googleapis.com/aida.googleapis.com/aisandbox-pa.googleapis.com/aistudio.google.com/aitestkitchen.withgoogle.com/alkalicore-pa.clients6.google.com/alkalimakersuite-pa.clients6.google.com/amd.com/analog.com/anthropic.com/antigravity-pa.googleapis.com/antigravity-unleash.goog/antigravity.google/antigravity.googleapis.com/api-sg-central.trae.ai/api.cdnlibs.org/api.fitbit.com/api.groq.com/api.home-connect.com/api.imgur.com/api.jetbrains.ai/api.radarr.video/api.trae.ai/api.workos.com/api16-normal-alisg.mchost.guru/api2.cursor.sh/api3.cursor.sh/api4.cursor.sh/api5.cursor.sh/apis.google.com/app.zerossl.com/appcatalyst.pa.googleapis.com/arduino.cc/arkoselabs.com/arrow.com/assistant-s3-pa.googleapis.com/astockcdn.net/atlassian.com/audacy.com/auth.xboxlive.com/authenticate.cursor.sh/authenticator.cursor.sh/autodesk.com/autodesk.net/avast.com/avast.ru/aybest.xyz/badoo.app/badoo.com/badoocdn.com/bard.google.com/basecamp.com/basecampapi.com/behance.net/bestbuy.com/bike-components.de/bike24.com/blogs.sap.com/brave.com/buf.build/build.nvidia.com/builds.parsec.app/bumble.com/buymeacoffee.com/camelai.com/canva-apps.com/canva.com/canva.dev/capcut.com/cdn.web-platform.io/cerebras.ai/cgtrader.com/chaos.com/chatgpt.com/chatgpt.site/chess.com/cici.com/ciscobinary.openh264.org/claude.ai/claude.com/claudemcpclient.com/claudeusercontent.com/clickup.com/cms-images.mmst.eu/codeium.com/community.sap.com/consent.trustarc.com/console.groq.com/console.neon.tech/controlplane.tailscale.com/copilot.microsoft.com/coreweave.com/corsair.com/crunchyroll.com/cummins.com/cursor-cdn.com/cursor.com/cursorvm.com/daily-cloudcode-pa.googleapis.com/datastudio.google.com/deepl.app/deepl.com/deepmind.com/deepmind.google/deezer.com/dell.com/dellcdn.com/deniko.xyz/designer.microsoft.com/designify.com/developer.nvidia.com/developerprofiles-pa.googleapis.com/digikey.com/digikeyassets.com/dl.teamviewer.com/dnsspeedtest.online/dola.com/download.teamviewer.com/download.todesktop.com/dr.miromind.ai/dtm8.dinamicagenerale.com/dyson.com/dyson.de/dyson.se/ecosia.org/ecs.office.com/edgeservices.bing.com/efsanetv.xyz/elevenlabs.io/elevenmusic.io/elevenreader.io/elgato.com/elmastvnet.xyz/eneba.com/enscape3d.com/etsy.com/eu.posthog.com/euro.com.pl/evike.com/eyyo.xyz/f00.esfr.pl/files-s2pb.pbsync.com/files.manuscdn.com/fitbit-pa.googleapis.com/fitbit.google.com/fitbitvestibuleshim-pa.googleapis.com/flow.google/flow.google.com/flowmusic.app/fmhy.net/formula1.com/framer.com/freakhosting.com/g2a.com/game8.co/game8.co.jp/game8.jp/gamestop.com/geller-pa.googleapis.com/gemini.google/gemini.google.com/geminiweb-pa.clients.google.com/geminiweb-pa.clients6.google.com/generativeai.google/generativelanguage.googleapis.com/genspark.ai/geolocation.onetrust.com/gql.twitch.tv/grok.com/grok.x.com/gssv-play-prod.xboxlive.com/guidedhacking.com/guilded.gg/hapi.hentaicdn.org/hume.ai/ikea.com/images.contentstack.io/img.modivo.cloud/inceptionlabs.ai/indeed.com/intel.com/intel.de/intel.se/iperf3serverlist.net/jetbrains.com/jetbrains.space/jules.google/jules.google.com/kaleido.ai/knowledge.broadcom.com/labs.google/labs.google.com/labstailwind.pa.googleapis.com/last.fm/lego.com/linear.app/linguee.com/lookerstudio.google.com/m3u.in/madmapper.com/make.com/makersuite.google.com/makita.ca/makita.cl/makita.co.nz/makita.com.au/makita.com.kh/makita.com.tw/makita.sk/makita.ua/makitalatinamerica.com/malwarebytes.com/manus.im/manybooks.net/marketplace.cursorapi.com/mediaexpert.pl/mediamarkt.pl/meta.ai/microcenter.com/microchip.com/minicircuits.com/miro.com/misterfpga.org/modivo.pl/mongodb.com/monica.im/mouser.com/myjetbrains.com/n8n.cloud/naukimg.com/naukri.com/ndi.tv/ndi.video/netapp.com/ngc.nvidia.com/notebook-pa.googleapis.com/notebook.google/notebook.google.com/notebooklm-pa.googleapis.com/notebooklm.google/notebooklm.google.com/notion.com/notion.so/o.pki.goog/oaistatic.com/oaiusercontent.com/octanorm.com/octanorm.expo.shop/old.yummyani.me/opal.google/opal.google.com/opal.withgoogle.com/openai.com/opencode.ai/openrouter.ai/oracle.com/padi.com/pandasecurity.com/panic.com/pcmag.com/people-pa.clients6.google.com/pi.ai/platform.parallel.ai/play.date/playground.google/powertoolsuk.co.uk/ppkas.com/pr0gramm.com/proactivebackend-pa.googleapis.com/profile.broadcom.com/promods.net/prowlarr.servarr.com/pump.fun/qoder.com/qualtrics.com/qwant.com/remove.bg/repo42.cursor.sh/res.cloudinary.com/reve.art/reve.com/rewards.bing.com/robinfrontend-pa.googleapis.com/romsgames.net/scdn.co/scribd.com/scribdassets.com/se.com/securitytrails.com/signaler-pa.clients6.google.com/singlekey-id.com/sketchup.com/slack-core.com/slack-edge.com/slack.com/slackb.com/spotify.com/spotify.dev/squareup.com/stitch.withgoogle.com/strava.com/superpharm.eu/superpharm.pl/support.broadcom.com/sydney.bing.com/tableau.com/ti.com/titlestorage.xboxlive.com/tokenharbor.ai/trae-api-sg.mchost.guru/tria.ge/trimble.com/trueachievements.com/truthsocial.com/tuta.com/uainvest.com.ua/ultimaker.com/unscreen.com/us-asia.gcpp.cursor.sh/us-eu.gcpp.cursor.sh/us-only.gcpp.cursor.sh/users.wix.com/usher.ttvnw.net/vipvera.com/w-x.co/waa-pa.clients6.google.com/wbagora.com/wbgames.com/weather.com/web.archive.org/webchannel-alkalimakersuite-pa.clients6.google.com/weborama.nl/whimsical.com/windguru.cz/windsurf.com/wise.com/ws.audioscrobbler.com/wund.com/wunderground.com/wxug.com/x.ai/xboxdesignlab.xbox.com/xerox.com/xiaomi.eu/yeggi.com/yupp.ai/zapier-deployment.com/zapier.com/]https://dns.magicdns.ru/dns-query'
-	list upstream 'https://9.9.9.9/dns-query'
-	list upstream 'tls://9.9.9.9'
-	list upstream 'https://ee-tll.doh.sb/dns-query'
-	list upstream 'https://de-fra.doh.sb/dns-query'
-	list upstream 'https://de-dus.doh.sb/dns-query	'
-	list upstream 'https://nl-ams.doh.sb/dns-query'
+	list upstream 'quic://dns.alidns.com:853'
 	list fallback '77.88.8.8'
 	list fallback '77.88.8.1'
 
@@ -372,21 +368,14 @@ config dnsproxy 'tls'
 config profile
 	option label 'KOKA'
 	option upstream_mode 'parallel'
-	list bootstrap '1.1.1.1'
-	list bootstrap '9.9.9.9'
+	list bootstrap '223.5.5.5'
+	list bootstrap '223.6.6.6'
 	list fallback '77.88.8.8'
 	list fallback '77.88.8.1'
 	list upstream '[/ru/xn--p1ai/]77.88.8.1'
-	list upstream '[/openwrt.org/]1.1.1.1'
 	list upstream '[/ru/xn--p1ai/]77.88.8.8'
-	list upstream '[/37signals.com/aave.com/access.broadcom.com/adobe.io/affinity.studio/ai.google.dev/aicode.googleapis.com/aida.googleapis.com/aisandbox-pa.googleapis.com/aistudio.google.com/aitestkitchen.withgoogle.com/alkalicore-pa.clients6.google.com/alkalimakersuite-pa.clients6.google.com/amd.com/analog.com/anthropic.com/antigravity-pa.googleapis.com/antigravity-unleash.goog/antigravity.google/antigravity.googleapis.com/api-sg-central.trae.ai/api.cdnlibs.org/api.fitbit.com/api.groq.com/api.home-connect.com/api.imgur.com/api.jetbrains.ai/api.radarr.video/api.trae.ai/api.workos.com/api16-normal-alisg.mchost.guru/api2.cursor.sh/api3.cursor.sh/api4.cursor.sh/api5.cursor.sh/apis.google.com/app.zerossl.com/appcatalyst.pa.googleapis.com/arduino.cc/arkoselabs.com/arrow.com/assistant-s3-pa.googleapis.com/astockcdn.net/atlassian.com/audacy.com/auth.xboxlive.com/authenticate.cursor.sh/authenticator.cursor.sh/autodesk.com/autodesk.net/avast.com/avast.ru/aybest.xyz/badoo.app/badoo.com/badoocdn.com/bard.google.com/basecamp.com/basecampapi.com/behance.net/bestbuy.com/bike-components.de/bike24.com/blogs.sap.com/brave.com/buf.build/build.nvidia.com/builds.parsec.app/bumble.com/buymeacoffee.com/camelai.com/canva-apps.com/canva.com/canva.dev/capcut.com/cdn.web-platform.io/cerebras.ai/cgtrader.com/chaos.com/chatgpt.com/chatgpt.site/chess.com/cici.com/ciscobinary.openh264.org/claude.ai/claude.com/claudemcpclient.com/claudeusercontent.com/clickup.com/cms-images.mmst.eu/codeium.com/community.sap.com/consent.trustarc.com/console.groq.com/console.neon.tech/controlplane.tailscale.com/copilot.microsoft.com/coreweave.com/corsair.com/crunchyroll.com/cummins.com/cursor-cdn.com/cursor.com/cursorvm.com/daily-cloudcode-pa.googleapis.com/datastudio.google.com/deepl.app/deepl.com/deepmind.com/deepmind.google/deezer.com/dell.com/dellcdn.com/deniko.xyz/designer.microsoft.com/designify.com/developer.nvidia.com/developerprofiles-pa.googleapis.com/digikey.com/digikeyassets.com/dl.teamviewer.com/dnsspeedtest.online/dola.com/download.teamviewer.com/download.todesktop.com/dr.miromind.ai/dtm8.dinamicagenerale.com/dyson.com/dyson.de/dyson.se/ecosia.org/ecs.office.com/edgeservices.bing.com/efsanetv.xyz/elevenlabs.io/elevenmusic.io/elevenreader.io/elgato.com/elmastvnet.xyz/eneba.com/enscape3d.com/etsy.com/eu.posthog.com/euro.com.pl/evike.com/eyyo.xyz/f00.esfr.pl/files-s2pb.pbsync.com/files.manuscdn.com/fitbit-pa.googleapis.com/fitbit.google.com/fitbitvestibuleshim-pa.googleapis.com/flow.google/flow.google.com/flowmusic.app/fmhy.net/formula1.com/framer.com/freakhosting.com/g2a.com/game8.co/game8.co.jp/game8.jp/gamestop.com/geller-pa.googleapis.com/gemini.google/gemini.google.com/geminiweb-pa.clients.google.com/geminiweb-pa.clients6.google.com/generativeai.google/generativelanguage.googleapis.com/genspark.ai/geolocation.onetrust.com/gql.twitch.tv/grok.com/grok.x.com/gssv-play-prod.xboxlive.com/guidedhacking.com/guilded.gg/hapi.hentaicdn.org/hume.ai/ikea.com/images.contentstack.io/img.modivo.cloud/inceptionlabs.ai/indeed.com/intel.com/intel.de/intel.se/iperf3serverlist.net/jetbrains.com/jetbrains.space/jules.google/jules.google.com/kaleido.ai/knowledge.broadcom.com/labs.google/labs.google.com/labstailwind.pa.googleapis.com/last.fm/lego.com/linear.app/linguee.com/lookerstudio.google.com/m3u.in/madmapper.com/make.com/makersuite.google.com/makita.ca/makita.cl/makita.co.nz/makita.com.au/makita.com.kh/makita.com.tw/makita.sk/makita.ua/makitalatinamerica.com/malwarebytes.com/manus.im/manybooks.net/marketplace.cursorapi.com/mediaexpert.pl/mediamarkt.pl/meta.ai/microcenter.com/microchip.com/minicircuits.com/miro.com/misterfpga.org/modivo.pl/mongodb.com/monica.im/mouser.com/myjetbrains.com/n8n.cloud/naukimg.com/naukri.com/ndi.tv/ndi.video/netapp.com/ngc.nvidia.com/notebook-pa.googleapis.com/notebook.google/notebook.google.com/notebooklm-pa.googleapis.com/notebooklm.google/notebooklm.google.com/notion.com/notion.so/o.pki.goog/oaistatic.com/oaiusercontent.com/octanorm.com/octanorm.expo.shop/old.yummyani.me/opal.google/opal.google.com/opal.withgoogle.com/openai.com/opencode.ai/openrouter.ai/oracle.com/padi.com/pandasecurity.com/panic.com/pcmag.com/people-pa.clients6.google.com/pi.ai/platform.parallel.ai/play.date/playground.google/powertoolsuk.co.uk/ppkas.com/pr0gramm.com/proactivebackend-pa.googleapis.com/profile.broadcom.com/promods.net/prowlarr.servarr.com/pump.fun/qoder.com/qualtrics.com/qwant.com/remove.bg/repo42.cursor.sh/res.cloudinary.com/reve.art/reve.com/rewards.bing.com/robinfrontend-pa.googleapis.com/romsgames.net/scdn.co/scribd.com/scribdassets.com/se.com/securitytrails.com/signaler-pa.clients6.google.com/singlekey-id.com/sketchup.com/slack-core.com/slack-edge.com/slack.com/slackb.com/spotify.com/spotify.dev/squareup.com/stitch.withgoogle.com/strava.com/superpharm.eu/superpharm.pl/support.broadcom.com/sydney.bing.com/tableau.com/ti.com/titlestorage.xboxlive.com/tokenharbor.ai/trae-api-sg.mchost.guru/tria.ge/trimble.com/trueachievements.com/truthsocial.com/tuta.com/uainvest.com.ua/ultimaker.com/unscreen.com/us-asia.gcpp.cursor.sh/us-eu.gcpp.cursor.sh/us-only.gcpp.cursor.sh/users.wix.com/usher.ttvnw.net/vipvera.com/w-x.co/waa-pa.clients6.google.com/wbagora.com/wbgames.com/weather.com/web.archive.org/webchannel-alkalimakersuite-pa.clients6.google.com/weborama.nl/whimsical.com/windguru.cz/windsurf.com/wise.com/ws.audioscrobbler.com/wund.com/wunderground.com/wxug.com/x.ai/xboxdesignlab.xbox.com/xerox.com/xiaomi.eu/yeggi.com/yupp.ai/zapier-deployment.com/zapier.com/]https://dns.malw.link/dns-query'
 	list upstream '[/37signals.com/aave.com/access.broadcom.com/adobe.io/affinity.studio/ai.google.dev/aicode.googleapis.com/aida.googleapis.com/aisandbox-pa.googleapis.com/aistudio.google.com/aitestkitchen.withgoogle.com/alkalicore-pa.clients6.google.com/alkalimakersuite-pa.clients6.google.com/amd.com/analog.com/anthropic.com/antigravity-pa.googleapis.com/antigravity-unleash.goog/antigravity.google/antigravity.googleapis.com/api-sg-central.trae.ai/api.cdnlibs.org/api.fitbit.com/api.groq.com/api.home-connect.com/api.imgur.com/api.jetbrains.ai/api.radarr.video/api.trae.ai/api.workos.com/api16-normal-alisg.mchost.guru/api2.cursor.sh/api3.cursor.sh/api4.cursor.sh/api5.cursor.sh/apis.google.com/app.zerossl.com/appcatalyst.pa.googleapis.com/arduino.cc/arkoselabs.com/arrow.com/assistant-s3-pa.googleapis.com/astockcdn.net/atlassian.com/audacy.com/auth.xboxlive.com/authenticate.cursor.sh/authenticator.cursor.sh/autodesk.com/autodesk.net/avast.com/avast.ru/aybest.xyz/badoo.app/badoo.com/badoocdn.com/bard.google.com/basecamp.com/basecampapi.com/behance.net/bestbuy.com/bike-components.de/bike24.com/blogs.sap.com/brave.com/buf.build/build.nvidia.com/builds.parsec.app/bumble.com/buymeacoffee.com/camelai.com/canva-apps.com/canva.com/canva.dev/capcut.com/cdn.web-platform.io/cerebras.ai/cgtrader.com/chaos.com/chatgpt.com/chatgpt.site/chess.com/cici.com/ciscobinary.openh264.org/claude.ai/claude.com/claudemcpclient.com/claudeusercontent.com/clickup.com/cms-images.mmst.eu/codeium.com/community.sap.com/consent.trustarc.com/console.groq.com/console.neon.tech/controlplane.tailscale.com/copilot.microsoft.com/coreweave.com/corsair.com/crunchyroll.com/cummins.com/cursor-cdn.com/cursor.com/cursorvm.com/daily-cloudcode-pa.googleapis.com/datastudio.google.com/deepl.app/deepl.com/deepmind.com/deepmind.google/deezer.com/dell.com/dellcdn.com/deniko.xyz/designer.microsoft.com/designify.com/developer.nvidia.com/developerprofiles-pa.googleapis.com/digikey.com/digikeyassets.com/dl.teamviewer.com/dnsspeedtest.online/dola.com/download.teamviewer.com/download.todesktop.com/dr.miromind.ai/dtm8.dinamicagenerale.com/dyson.com/dyson.de/dyson.se/ecosia.org/ecs.office.com/edgeservices.bing.com/efsanetv.xyz/elevenlabs.io/elevenmusic.io/elevenreader.io/elgato.com/elmastvnet.xyz/eneba.com/enscape3d.com/etsy.com/eu.posthog.com/euro.com.pl/evike.com/eyyo.xyz/f00.esfr.pl/files-s2pb.pbsync.com/files.manuscdn.com/fitbit-pa.googleapis.com/fitbit.google.com/fitbitvestibuleshim-pa.googleapis.com/flow.google/flow.google.com/flowmusic.app/fmhy.net/formula1.com/framer.com/freakhosting.com/g2a.com/game8.co/game8.co.jp/game8.jp/gamestop.com/geller-pa.googleapis.com/gemini.google/gemini.google.com/geminiweb-pa.clients.google.com/geminiweb-pa.clients6.google.com/generativeai.google/generativelanguage.googleapis.com/genspark.ai/geolocation.onetrust.com/gql.twitch.tv/grok.com/grok.x.com/gssv-play-prod.xboxlive.com/guidedhacking.com/guilded.gg/hapi.hentaicdn.org/hume.ai/ikea.com/images.contentstack.io/img.modivo.cloud/inceptionlabs.ai/indeed.com/intel.com/intel.de/intel.se/iperf3serverlist.net/jetbrains.com/jetbrains.space/jules.google/jules.google.com/kaleido.ai/knowledge.broadcom.com/labs.google/labs.google.com/labstailwind.pa.googleapis.com/last.fm/lego.com/linear.app/linguee.com/lookerstudio.google.com/m3u.in/madmapper.com/make.com/makersuite.google.com/makita.ca/makita.cl/makita.co.nz/makita.com.au/makita.com.kh/makita.com.tw/makita.sk/makita.ua/makitalatinamerica.com/malwarebytes.com/manus.im/manybooks.net/marketplace.cursorapi.com/mediaexpert.pl/mediamarkt.pl/meta.ai/microcenter.com/microchip.com/minicircuits.com/miro.com/misterfpga.org/modivo.pl/mongodb.com/monica.im/mouser.com/myjetbrains.com/n8n.cloud/naukimg.com/naukri.com/ndi.tv/ndi.video/netapp.com/ngc.nvidia.com/notebook-pa.googleapis.com/notebook.google/notebook.google.com/notebooklm-pa.googleapis.com/notebooklm.google/notebooklm.google.com/notion.com/notion.so/o.pki.goog/oaistatic.com/oaiusercontent.com/octanorm.com/octanorm.expo.shop/old.yummyani.me/opal.google/opal.google.com/opal.withgoogle.com/openai.com/opencode.ai/openrouter.ai/oracle.com/padi.com/pandasecurity.com/panic.com/pcmag.com/people-pa.clients6.google.com/pi.ai/platform.parallel.ai/play.date/playground.google/powertoolsuk.co.uk/ppkas.com/pr0gramm.com/proactivebackend-pa.googleapis.com/profile.broadcom.com/promods.net/prowlarr.servarr.com/pump.fun/qoder.com/qualtrics.com/qwant.com/remove.bg/repo42.cursor.sh/res.cloudinary.com/reve.art/reve.com/rewards.bing.com/robinfrontend-pa.googleapis.com/romsgames.net/scdn.co/scribd.com/scribdassets.com/se.com/securitytrails.com/signaler-pa.clients6.google.com/singlekey-id.com/sketchup.com/slack-core.com/slack-edge.com/slack.com/slackb.com/spotify.com/spotify.dev/squareup.com/stitch.withgoogle.com/strava.com/superpharm.eu/superpharm.pl/support.broadcom.com/sydney.bing.com/tableau.com/ti.com/titlestorage.xboxlive.com/tokenharbor.ai/trae-api-sg.mchost.guru/tria.ge/trimble.com/trueachievements.com/truthsocial.com/tuta.com/uainvest.com.ua/ultimaker.com/unscreen.com/us-asia.gcpp.cursor.sh/us-eu.gcpp.cursor.sh/us-only.gcpp.cursor.sh/users.wix.com/usher.ttvnw.net/vipvera.com/w-x.co/waa-pa.clients6.google.com/wbagora.com/wbgames.com/weather.com/web.archive.org/webchannel-alkalimakersuite-pa.clients6.google.com/weborama.nl/whimsical.com/windguru.cz/windsurf.com/wise.com/ws.audioscrobbler.com/wund.com/wunderground.com/wxug.com/x.ai/xboxdesignlab.xbox.com/xerox.com/xiaomi.eu/yeggi.com/yupp.ai/zapier-deployment.com/zapier.com/]https://dns.magicdns.ru/dns-query'
-	list upstream 'https://9.9.9.9/dns-query'
-	list upstream 'tls://9.9.9.9'
-	list upstream 'https://ee-tll.doh.sb/dns-query'
-	list upstream 'https://de-fra.doh.sb/dns-query'
-	list upstream 'https://de-dus.doh.sb/dns-query	'
-	list upstream 'https://nl-ams.doh.sb/dns-query'
+	list upstream 'quic://dns.alidns.com:853'
 EOF
     uci set dhcp.@dnsmasq[0].noresolv='1'
     uci -q delete dhcp.@dnsmasq[0].server
@@ -687,6 +676,87 @@ install_tg_rust() {
     add_result ok "Rust (MTProto)"
 }
 
+# ---------- Доработки Zapret 2 (YouTube/Shorts, DNS-feed, QUIC) ----------
+# 1) GooglevideoWS: убираем wssize_first_retry (поддельный RST убивал первый коннект к
+#    CDN и health-check Shorts) и добавляем c.youtube.com (generate_204).
+# 2) DNS-feed: DNS-ответы (udp/53) отдаём в nfqws2 (queue main qnum), чтобы ipcache
+#    знал имена до первого TLS-коннекта.
+# 3) Убираем устаревшую nft-цепочку youtubeUnblock, если она осталась.
+# 4) Включаем блок QUIC (UDP 80/443 LAN->WAN) через Zapret Manager: браузеры сразу
+#    откатываются на TCP, где работает десинк.
+apply_zapret2_tuning() {
+    info "Применяю доработки Zapret 2 (YouTube WS, DNS-feed, QUIC-блок)"
+    if uci -q get zapret2.GooglevideoWS >/dev/null 2>&1; then
+        uci set zapret2.GooglevideoWS.enabled='1'
+        uci set zapret2.GooglevideoWS.script="$(printf '%s\n' \
+            '--name=GooglevideoWS --ipcache-hostname=1' \
+            '--filter-tcp=443' \
+            '--hostlist-domains=googlevideo.com,c.youtube.com' \
+            '--payload=all' \
+            '--lua-desync=wssize_fixer:wsize=1:scale=1' \
+            '--payload=tls_client_hello' \
+            '--lua-desync=multidisorder:pos=1,midsld-1:ip_id=seq:ip_id_conn')"
+        uci commit zapret2
+        ok "GooglevideoWS: wssize_first_retry убран, добавлен c.youtube.com"
+    else
+        warn "Секция zapret2.GooglevideoWS не найдена — правка YouTube WS пропущена"
+    fi
+
+    _qnum="$(uci -q get zapret2.main.qnum 2>/dev/null)"
+    [ -n "$_qnum" ] || _qnum=300
+    mkdir -p /usr/share/nftables.d/ruleset-post
+    cat > /usr/share/nftables.d/ruleset-post/90-dns-intercept.nft <<EOF
+#!/usr/sbin/nft -f
+add chain inet fw4 dns_feed_output { type filter hook output priority mangle; policy accept; }
+add rule inet fw4 dns_feed_output udp sport 53 queue num $_qnum bypass
+add chain inet fw4 dns_feed_input { type filter hook input priority mangle; policy accept; }
+add rule inet fw4 dns_feed_input udp sport 53 queue num $_qnum bypass
+add chain inet fw4 dns_feed_forward { type filter hook forward priority mangle; policy accept; }
+add rule inet fw4 dns_feed_forward udp sport 53 queue num $_qnum bypass
+EOF
+    ok "DNS-feed для nfqws2 записан (queue $_qnum)"
+
+    if [ -f /usr/share/nftables.d/ruleset-post/537-youtubeUnblock.nft ]; then
+        cp -f /usr/share/nftables.d/ruleset-post/537-youtubeUnblock.nft /root/537-youtubeUnblock.nft.bak 2>/dev/null
+        rm -f /usr/share/nftables.d/ruleset-post/537-youtubeUnblock.nft
+        ok "Убрана устаревшая nft-цепочка youtubeUnblock (бэкап в /root)"
+    fi
+    if [ -x /etc/init.d/youtubeUnblock ] && /etc/init.d/youtubeUnblock running 2>/dev/null; then
+        /etc/init.d/youtubeUnblock stop >/dev/null 2>&1
+        /etc/init.d/youtubeUnblock disable >/dev/null 2>&1
+        ok "Служба youtubeUnblock остановлена"
+    fi
+
+    if ubus list 2>/dev/null | grep -qx 'zapret-manager'; then
+        ubus call zapret-manager system_toggle_quic '{"mode":"on"}' >/dev/null 2>&1 || true
+        uci -q commit firewall 2>/dev/null || true
+    else
+        warn "ubus zapret-manager недоступен — QUIC-блок не включён"
+    fi
+
+    [ -x /etc/init.d/zapret2 ] && /etc/init.d/zapret2 restart >/dev/null 2>&1
+    /etc/init.d/firewall restart >/dev/null 2>&1 || true
+    sleep 2
+
+    _tune_ok=0
+    _gw_script="$(uci -q get zapret2.GooglevideoWS.script 2>/dev/null)"
+    printf '%s' "$_gw_script" | grep -q 'wssize_fixer' && _tune_ok=$((_tune_ok + 1))
+    printf '%s' "$_gw_script" | grep -q 'c.youtube.com' && _tune_ok=$((_tune_ok + 1))
+    printf '%s' "$_gw_script" | grep -q 'wssize_first_retry' || _tune_ok=$((_tune_ok + 1))
+    [ "$(ps w 2>/dev/null | grep -c '[n]fqws2')" -ge 1 ] && _tune_ok=$((_tune_ok + 1))
+    nft list ruleset 2>/dev/null | grep -q 'dns_feed_output' && _tune_ok=$((_tune_ok + 1))
+    nft list ruleset 2>/dev/null | grep -q 'Block_UDP_443' && _tune_ok=$((_tune_ok + 1))
+
+    if [ "$_tune_ok" -ge 6 ]; then
+        ok "Доработки Zapret 2 применены (YouTube WS, DNS-feed, QUIC-блок)"
+        add_result ok "Zapret 2: доработки"
+        return 0
+    fi
+    warn "Доработки Zapret 2 применены не полностью ($_tune_ok/6) — проверьте вручную"
+    add_result fail "Zapret 2: доработки"
+    return 1
+}
+
 # ---------- Zapret 2 из Zapret Manager + Flowseal general (ALT4) ----------
 install_zapret2() {
     step "Zapret 2 + Flowseal general (ALT4)"
@@ -717,6 +787,7 @@ install_zapret2() {
     esac
     if [ "$_fs2_ok" = "1" ]; then
         ok "Стратегия Flowseal general (ALT4) применена"
+        apply_zapret2_tuning
         add_result ok "Zapret 2"
     else
         warn "Zapret 2 установлен, но стратегию general (ALT4) применить не удалось — выберите её в панели Flowseal"

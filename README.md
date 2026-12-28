@@ -65,6 +65,30 @@ Steer ставится из Zapret Manager, затем панель регист
 (Cloudflare WARP через HTTP/3), включает выход MASQUE и направляет через него
 только WhatsApp; если порт 443 недоступен, панель сама подбирает рабочий порт.
 
+## Доработки DNS и Zapret 2
+
+Пункт «DNS Proxy» (и «Только конфиг DNS Proxy») пишет облегчённый конфиг `dnsproxy`:
+
+- РФ-домены (`ru`/`xn--p1ai`) → Яндекс `77.88.8.1/77.88.8.8`;
+- остальное → **AliDNS DoQ** (`quic://dns.alidns.com:853`; DoH на этом провайдере
+  зависает, поэтому не используется);
+- домены сервисов (OpenAI, Claude, GitHub, X, Instagram, Spotify и др. из списка) →
+  `dns.magicdns.ru` (нужны рабочие не-RU IP);
+- bootstrap `223.5.5.5/223.6.6.6`, fallback Яндекс; старые `9.9.9.9`, `doh.sb`,
+  `malw.link` убраны.
+
+После применения Flowseal general (ALT4) скрипт донастраивает Zapret 2:
+
+- `GooglevideoWS`: убирается `wssize_first_retry` (поддельный RST ломал первый коннект
+  к CDN и давал таймауты/зависания Shorts) и добавляется `c.youtube.com` в hostlist
+  (health-check Shorts `generate_204`);
+- создаётся DNS-feed `/usr/share/nftables.d/ruleset-post/90-dns-intercept.nft`:
+  DNS-ответы `udp sport 53` отправляются в очередь nfqws2, чтобы `ipcache` знал имена
+  хостов до первого TLS-коннекта;
+- убирается устаревшая nft-цепочка `youtubeUnblock`, если она осталась;
+- включается блок QUIC (UDP 80/443 LAN→WAN) через Zapret Manager
+  (`Block_UDP_80/443`), чтобы браузеры сразу переходили на TCP.
+
 ## Мастер ZeroTier (пункт 15)
 
 Ставит демон `zerotier` из фида и `luci-app-zerotier` из GitHub Releases, затем
