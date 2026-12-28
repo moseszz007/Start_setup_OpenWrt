@@ -86,8 +86,9 @@ Steer ставится из Zapret Manager, затем панель регист
   к CDN и давал таймауты/зависания Shorts) и добавляется `c.youtube.com` в hostlist
   (health-check Shorts `generate_204`);
 - создаётся DNS-feed `/usr/share/nftables.d/ruleset-post/90-dns-intercept.nft`:
-  DNS-ответы `udp sport 53` отправляются в очередь nfqws2, чтобы `ipcache` знал имена
-  хостов до первого TLS-коннекта;
+  DNS-ответы `udp sport 53` ловятся в `postrouting` (после NAT; steer dnsd отвечает
+  с порта 5300, а NAT возвращает 53 только в postrouting) и отправляются в очередь
+  nfqws2, чтобы `ipcache` знал имена хостов до первого TLS-коннекта;
 - убирается устаревшая nft-цепочка `youtubeUnblock`, если она осталась;
 - включается блок QUIC (UDP 80/443 LAN→WAN) через Zapret Manager
   (`Block_UDP_80/443`), чтобы браузеры сразу переходили на TCP.

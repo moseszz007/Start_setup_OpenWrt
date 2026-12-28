@@ -706,16 +706,16 @@ apply_zapret2_tuning() {
     _qnum="$(uci -q get zapret2.main.qnum 2>/dev/null)"
     [ -n "$_qnum" ] || _qnum=300
     mkdir -p /usr/share/nftables.d/ruleset-post
+    # ВАЖНО: steer перехватывает DNS клиентов через dnsd (:5300), а NAT возвращает
+    # source port 53 только после srcnat. Поэтому ловим DNS-ответы в postrouting после NAT.
     cat > /usr/share/nftables.d/ruleset-post/90-dns-intercept.nft <<EOF
 #!/usr/sbin/nft -f
-add chain inet fw4 dns_feed_output { type filter hook output priority mangle; policy accept; }
-add rule inet fw4 dns_feed_output udp sport 53 queue num $_qnum bypass
+add chain inet fw4 dns_feed_postrouting { type filter hook postrouting priority 101; policy accept; }
+add rule inet fw4 dns_feed_postrouting udp sport 53 queue num $_qnum bypass
 add chain inet fw4 dns_feed_input { type filter hook input priority mangle; policy accept; }
 add rule inet fw4 dns_feed_input udp sport 53 queue num $_qnum bypass
-add chain inet fw4 dns_feed_forward { type filter hook forward priority mangle; policy accept; }
-add rule inet fw4 dns_feed_forward udp sport 53 queue num $_qnum bypass
 EOF
-    ok "DNS-feed для nfqws2 записан (queue $_qnum)"
+    ok "DNS-feed для nfqws2 записан (postrouting, queue $_qnum)"
 
     if [ -f /usr/share/nftables.d/ruleset-post/537-youtubeUnblock.nft ]; then
         cp -f /usr/share/nftables.d/ruleset-post/537-youtubeUnblock.nft /root/537-youtubeUnblock.nft.bak 2>/dev/null
@@ -745,7 +745,7 @@ EOF
     printf '%s' "$_gw_script" | grep -q 'c.youtube.com' && _tune_ok=$((_tune_ok + 1))
     printf '%s' "$_gw_script" | grep -q 'wssize_first_retry' || _tune_ok=$((_tune_ok + 1))
     [ "$(ps w 2>/dev/null | grep -c '[n]fqws2')" -ge 1 ] && _tune_ok=$((_tune_ok + 1))
-    nft list ruleset 2>/dev/null | grep -q 'dns_feed_output' && _tune_ok=$((_tune_ok + 1))
+    nft list ruleset 2>/dev/null | grep -q 'dns_feed_postrouting' && _tune_ok=$((_tune_ok + 1))
     nft list ruleset 2>/dev/null | grep -q 'Block_UDP_443' && _tune_ok=$((_tune_ok + 1))
 
     if [ "$_tune_ok" -ge 6 ]; then
