@@ -11,7 +11,7 @@
 #    sh Start_setup_OpenWrt.sh --all    # установить всё
 # ============================================================
 
-APP_VER="2.0"
+APP_VER="2.1"
 
 # ---------- Цвета (только в терминале) ----------
 if [ -t 1 ]; then
@@ -93,6 +93,7 @@ luci-theme-koka|Моя тема: скин и дашборд|luci-theme-koka
 zerotier|VPN: ZeroTier + моя панель LuCI|luci-app-zerotier
 fix-apk|Фикс установки локальных пакетов в LuCI|
 ipv6-off|Полное отключение IPv6|
+zapret2-tuning|Доработки Zapret 2: YouTube/Shorts, DNS-feed, QUIC|zapret2|
 "
 
 BASE_COUNT=$(printf '%s\n' "$PACKAGES" | grep -c '|')
@@ -1141,6 +1142,7 @@ run_feature() {
         zapret)             install_zapret ;;
         tg-rust)            install_tg_rust ;;
         zapret2)            install_zapret2 ;;
+        zapret2-tuning)     apply_zapret2_tuning ;;
         steer)              install_steer_masque ;;
         internet-detector)  install_internet_detector ;;
         luci-theme-koka)    install_koka_theme ;;

@@ -1,4 +1,4 @@
-# Start_setup_OpenWrt 2.0
+# Start_setup_OpenWrt 2.1
 
 Установщик пакетов и утилит для OpenWrt (24.10 / 25.12, `opkg` и `apk`).
 
@@ -50,17 +50,20 @@ API используется только если прямая ссылка н�
 ## Пункты меню
 
 1–8. Базовые пакеты: `nano`, `unzip`, `ttyd` + LuCI, файловый менеджер, русификация.
-9. DNS Proxy — демон, мой UI и готовый конфиг.
+9. DNS Proxy — демон, мой UI и готовый конфиг (Яндекс RU + AliDNS DoQ + magicdns).
 10. Только конфиг DNS Proxy.
 11. Zapret Manager.
-12. Steer: WhatsApp через MASQUE (WARP через HTTP/3): Steer и подключение MASQUE ставятся из Zapret Manager, трафик WhatsApp идёт через MASQUE.
-13. Internet Detector с русификатором.
-14. Тема Koka Modern.
-15. ZeroTier: демон + моя панель LuCI + мастер настройки (см. ниже).
-16. Фикс APK в LuCI (25.12).
-17. Отключение IPv6.
+12. Rust (MTProto) из Zapret Manager + прозрачный режим.
+13. Zapret 2 + Flowseal general (ALT4) + доработки YouTube/Shorts, DNS-feed, QUIC-блок.
+14. Steer: WhatsApp через MASQUE (WARP через HTTP/3): Steer и подключение MASQUE ставятся из Zapret Manager, трафик WhatsApp идёт через MASQUE.
+15. Internet Detector с русификатором.
+16. Тема Koka Modern.
+17. ZeroTier: демон + моя панель LuCI + мастер настройки (см. ниже).
+18. Фикс APK в LuCI (25.12).
+19. Отключение IPv6.
+20. Доработки Zapret 2: повторно применить `GooglevideoWS` (YouTube/Shorts), DNS-feed и QUIC-блок.
 
-Пункт 12 выполняется и в режиме «Установить всё» (сразу после Zapret Manager):
+Пункт 14 выполняется и в режиме «Установить всё» (сразу после Zapret Manager):
 Steer ставится из Zapret Manager, затем панель регистрирует ключи MASQUE
 (Cloudflare WARP через HTTP/3), включает выход MASQUE и направляет через него
 только WhatsApp; если порт 443 недоступен, панель сама подбирает рабочий порт.
