@@ -11,7 +11,7 @@
 #    sh Start_setup_OpenWrt.sh --all    # установить всё
 # ============================================================
 
-APP_VER="2.4"
+APP_VER="2.5"
 
 # ---------- Цвета (только в терминале) ----------
 if [ -t 1 ]; then
@@ -87,7 +87,7 @@ dnsproxy-config|Только применить готовый конфиг|
 zapret|Zapret Manager: обход блокировок|
 tg-rust|Rust (MTProto): установка из Zapret Manager + прозрачный режим|
 zapret2|Zapret 2: установка из Zapret Manager + Flowseal general (ALT4)|zapret2|
-steer|Steer: WhatsApp и свой список через MASQUE|
+steer|Steer: WARP (AmneziaWG) + WhatsApp и свой список|
 internet-detector|Детектор интернета + русификатор|luci-app-internet-detector
 luci-theme-koka|Моя тема: скин и дашборд|luci-theme-koka
 zerotier|VPN: ZeroTier + моя панель LuCI|luci-app-zerotier
@@ -487,11 +487,11 @@ install_zapret() {
     add_result ok "Zapret Manager"
 }
 
-# ---------- Steer + MASQUE через Zapret Manager ----------
-# Steer ставится из Zapret Manager, MASQUE (WARP через HTTP/3) панель
-# поднимает сама: регистрирует ключи P-256, включает выход и при необходимости
-# подбирает рабочий порт. Через MASQUE идут WhatsApp и свой список доменов
-# (custom: rutor.is, rutor.info, 2ip.io, googlevideo.com).
+# ---------- Steer + WARP (AmneziaWG) через Zapret Manager ----------
+# Steer ставится из Zapret Manager, WARP (Cloudflare через AmneziaWG: три
+# туннеля-интерфейса с обфускацией) панель поднимает сама: регистрирует ключи,
+# подбирает точку входа и включает выход. Через WARP идут WhatsApp и свой
+# список доменов (custom: rutor.is, rutor.info, 2ip.io, googlevideo.com).
 ZM_BACKEND="${ZM_BACKEND:-/opt/zapret-manager-luci/backend.sh}"
 ZM_STEER_SEL="${ZM_STEER_SEL:-/etc/zm-steer/services}"
 ZM_JOB_DIR="${ZM_JOB_DIR:-/tmp/zapret-manager-luci}"
@@ -501,7 +501,6 @@ ZM_CUSTOM_DOMAINS="rutor.is
 rutor.info
 2ip.io
 googlevideo.com"
-ZM_MASQUE_SET="port=443|server=162.159.198.1|sni=google.com|probe=1"
 
 _zm_steer_job_running() {   # <job>
     _zp="$(cat "$ZM_JOB_DIR/$1.pid" 2>/dev/null)"
@@ -577,11 +576,11 @@ _zm_steer_call() {   # <steer_action> <job> <action> [mode] [timeout]
     _zm_steer_job_wait "$job" "$tmo"
 }
 
-install_steer_masque() {
-    step "Steer + MASQUE (WhatsApp + свой список)"
+install_steer_warp() {
+    step "Steer + WARP (AmneziaWG): WhatsApp + свой список"
     if [ ! -x "$ZM_BACKEND" ]; then
         err "Zapret Manager не установлен ($ZM_BACKEND) — Steer ставится из него"
-        add_result fail "Steer + MASQUE"
+        add_result fail "Steer + WARP (AmneziaWG)"
         return 1
     fi
 
@@ -593,13 +592,13 @@ install_steer_masque() {
         info "Устанавливаю ядро Steer через Zapret Manager"
         if ! _zm_steer_call steer_action steer install latest 900; then
             err "Не удалось установить Steer (журнал: $ZM_JOB_DIR/steer.log)"
-            add_result fail "Steer + MASQUE"
+            add_result fail "Steer + WARP (AmneziaWG)"
             return 1
         fi
         _sst="$("$ZM_BACKEND" steer_status 2>/dev/null)"
         if ! printf '%s' "$_sst" | grep -q '"installed":true'; then
             err "Steer не установился (журнал: $ZM_JOB_DIR/steer.log)"
-            add_result fail "Steer + MASQUE"
+            add_result fail "Steer + WARP (AmneziaWG)"
             return 1
         fi
         ok "Ядро Steer установлено"
@@ -610,66 +609,59 @@ install_steer_masque() {
     info "Сохраняю свой список доменов Steer: rutor.is, rutor.info, 2ip.io, googlevideo.com"
     if ! _zm_steer_call steer_action steer list_set "custom|$ZM_CUSTOM_DOMAINS" 600; then
         err "Не удалось сохранить свой список доменов Steer (журнал: $ZM_JOB_DIR/steer.log)"
-        add_result fail "Steer + MASQUE"
+        add_result fail "Steer + WARP (AmneziaWG)"
         return 1
     fi
 
-    # 3. Сервисы WhatsApp и свой список (custom) в списке Steer (нужны до включения MASQUE)
+    # 3. Сервисы WhatsApp и свой список (custom) в списке Steer (нужны до подключения WARP)
     info "Выбираю сервисы для Steer: WhatsApp + свой список"
     if ! _zm_steer_call steer_action steer lists "$ZM_STEER_SERVICES" 600; then
         err "Не удалось применить выбор сервисов Steer (журнал: $ZM_JOB_DIR/steer.log)"
-        add_result fail "Steer + MASQUE"
+        add_result fail "Steer + WARP (AmneziaWG)"
         return 1
     fi
     if ! grep -qxF whatsapp "$ZM_STEER_SEL" 2>/dev/null; then
         err "В списке выбранных сервисов Steer нет: whatsapp"
-        add_result fail "Steer + MASQUE"
+        add_result fail "Steer + WARP (AmneziaWG)"
         return 1
     fi
     if ! grep -qxF custom "$ZM_STEER_SEL" 2>/dev/null; then
         err "В списке выбранных сервисов Steer нет: custom"
-        add_result fail "Steer + MASQUE"
+        add_result fail "Steer + WARP (AmneziaWG)"
         return 1
     fi
 
-    # 4. Штатные настройки MASQUE: точка входа Cloudflare, порт 443, SNI google.com.
-    # Если 443 режется провайдером, регистрация сама подберёт рабочий порт.
-    info "Сохраняю настройки MASQUE (162.159.198.1, порт 443, SNI google.com)"
-    if ! _zm_steer_call steer_action steer masque_set "$ZM_MASQUE_SET" 300; then
-        warn "Настройки MASQUE сохранены не полностью — продолжаю регистрацию"
-    fi
-
-    # 5. Ключи MASQUE, включение выхода и применение
-    info "Подключаю MASQUE (регистрирую ключи WARP и поднимаю туннель)"
-    if ! _zm_steer_call steer_action steer masque_register "" 900; then
-        err "Не удалось подключить MASQUE (журнал: $ZM_JOB_DIR/steer.log)"
-        add_result fail "Steer + MASQUE"
+    # 4. WARP через AmneziaWG: регистрация ключей, три туннеля-интерфейса и выход
+    info "Подключаю WARP через AmneziaWG (регистрирую ключи и поднимаю туннели)"
+    if ! _zm_steer_call steer_action steer warp_setup "" 900; then
+        err "Не удалось подключить WARP через AmneziaWG (журнал: $ZM_JOB_DIR/steer.log)"
+        add_result fail "Steer + WARP (AmneziaWG)"
         return 1
     fi
 
-    # 6. Проверка: выход MASQUE включён, ключи есть, Steer запущен, WhatsApp и свой список выбраны
+    # 5. Проверка: выход WARP активен, туннель поднят, Steer запущен, WhatsApp и свой список выбраны
     _sst="$("$ZM_BACKEND" steer_status 2>/dev/null)"
-    _ok_exit=0; _ok_mq=0; _ok_run=0; _ok_lists=0; _ok_custom=0; _ok_dom=0
-    printf '%s' "$_sst" | grep -q '"exit":"masque"' && _ok_exit=1
-    printf '%s' "$_sst" | grep -q '"masque":{"on":true,"have":true' && _ok_mq=1
+    _ok_exit=0; _ok_warp=0; _ok_run=0; _ok_lists=0; _ok_custom=0; _ok_dom=0
+    printf '%s' "$_sst" | grep -q '"exit":"warp"' && _ok_exit=1
+    printf '%s' "$_sst" | grep -q '"warp_on":true' && printf '%s' "$_sst" | grep -q '"warp_up":true' && _ok_warp=1
     printf '%s' "$_sst" | grep -q '"steer_running":true' && _ok_run=1
     grep -qxF whatsapp "$ZM_STEER_SEL" 2>/dev/null && _ok_lists=1
     grep -qxF custom "$ZM_STEER_SEL" 2>/dev/null && _ok_custom=1
     grep -qxF googlevideo.com "$ZM_STEER_CUSTOM_FILE" 2>/dev/null && _ok_dom=1
 
-    if [ "$_ok_exit" = "1" ] && [ "$_ok_mq" = "1" ] && [ "$_ok_run" = "1" ] && [ "$_ok_lists" = "1" ] && [ "$_ok_custom" = "1" ] && [ "$_ok_dom" = "1" ]; then
-        ok "Steer: WhatsApp и свой список идут через MASQUE"
-        add_result ok "Steer + MASQUE"
+    if [ "$_ok_exit" = "1" ] && [ "$_ok_warp" = "1" ] && [ "$_ok_run" = "1" ] && [ "$_ok_lists" = "1" ] && [ "$_ok_custom" = "1" ] && [ "$_ok_dom" = "1" ]; then
+        ok "Steer: WhatsApp и свой список идут через WARP (AmneziaWG)"
+        add_result ok "Steer + WARP (AmneziaWG)"
         return 0
     fi
 
-    [ "$_ok_exit" != "1" ] && warn "Steer не подтвердил выход через MASQUE (проверьте вкладку Steer → Подключение)"
-    [ "$_ok_mq" != "1" ] && warn "MASQUE не активен или ключи не получены (Steer → Подключение → MASQUE)"
+    [ "$_ok_exit" != "1" ] && warn "Steer не подтвердил выход через WARP (проверьте вкладку Steer → Подключение)"
+    [ "$_ok_warp" != "1" ] && warn "WARP (AmneziaWG) не подключён или туннель не поднят (Steer → Подключение → WARP)"
     [ "$_ok_run" != "1" ] && warn "Steer не запущен (проверьте вкладку Steer)"
     [ "$_ok_lists" != "1" ] && warn "В Steer не отмечен сервис whatsapp"
     [ "$_ok_custom" != "1" ] && warn "В Steer не отмечен свой список (custom)"
     [ "$_ok_dom" != "1" ] && warn "Свой список Steer не содержит googlevideo.com"
-    add_result fail "Steer + MASQUE"
+    add_result fail "Steer + WARP (AmneziaWG)"
     return 1
 }
 
@@ -1191,7 +1183,7 @@ run_feature() {
         tg-rust)            install_tg_rust ;;
         zapret2)            install_zapret2 ;;
         zapret2-tuning)     apply_zapret2_tuning ;;
-        steer)              install_steer_masque ;;
+        steer)              install_steer_warp ;;
         internet-detector)  install_internet_detector ;;
         luci-theme-koka)    install_koka_theme ;;
         zerotier)           install_zerotier ;;
@@ -1225,7 +1217,7 @@ EOF
     install_zapret
     install_tg_rust
     install_zapret2
-    install_steer_masque
+    install_steer_warp
     install_internet_detector
     install_koka_theme
     install_zerotier
