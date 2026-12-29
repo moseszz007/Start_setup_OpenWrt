@@ -1570,7 +1570,8 @@ self_update() {
 # медленно (см. Flowseal/zapret-discord-youtube#18271). Скрипт находит rr/r-хосты
 # кластеров GGC по DNS провайдера, проверяет IP (страна RU) через ip-api.com и
 # заворачивает их в 0.0.0.0 через dnsmasq (addnhosts) — клиент выбирает зарубежные
-# узлы. Список кластеров собран из обсуждения #18271 (52 кластера).
+# узлы. Список кластеров собран из обсуждения #18271 (52 кластера) и дополнен
+# кластерами, замеченными в запросах клиентов (sn-gvnuxaxjvh-2x1e, 2x1l).
 RU_GGC_CLUSTERS="
 sn-1giz7n7l
 sn-2of5f5-5i
@@ -1590,6 +1591,8 @@ sn-aj5goc-5j
 sn-f5f7kn7e
 sn-f5f7lnly
 sn-g5njvh-n8vl
+sn-gvnuxaxjvh-2x1e
+sn-gvnuxaxjvh-2x1l
 sn-gvnuxaxjvh-axqd
 sn-gvnuxaxjvh-n8ml
 sn-hgn7rnll
@@ -1641,12 +1644,12 @@ _ru_ggc_worker() {   # <файл со списком кластеров> <isp dn
         [ -z "$_cl" ] && continue
         for _i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
             _h="rr$_i---$_cl.googlevideo.com"
-            _ips="$(dig +time=2 +tries=1 +short @"$2" "$_h" A 2>/dev/null | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' | tr '\n' ' ')"
+            _ips="$(dig +time=1 +tries=1 +short @"$2" "$_h" A 2>/dev/null | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' | tr '\n' ' ')"
             [ -n "$_ips" ] && printf '%s|%s\n' "$_h" "$_ips" >> "$3"
         done
         for _i in 1 2 3 4 5 6; do
             _h="r$_i---$_cl.googlevideo.com"
-            _ips="$(dig +time=2 +tries=1 +short @"$2" "$_h" A 2>/dev/null | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' | tr '\n' ' ')"
+            _ips="$(dig +time=1 +tries=1 +short @"$2" "$_h" A 2>/dev/null | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' | tr '\n' ' ')"
             [ -n "$_ips" ] && printf '%s|%s\n' "$_h" "$_ips" >> "$3"
         done
     done < "$1"
@@ -1716,10 +1719,13 @@ apply_ru_ggc() {
     ok "RU-адресов: $_nru"
 
     awk -F'|' 'NR==FNR{ru[$1]=1; next} {n=split($2,a," "); for(i=1;i<=n;i++) if(a[i] in ru){print $1; break}}' "$_td/ruips" "$_td/raw" | sort -u > "$_td/ruhosts"
+    # объединяем с прошлым списком: частичный опрос DNS не должен терять старые хосты
+    awk '$1=="0.0.0.0"{print $2}' "$RU_GGC_FILE" 2>/dev/null | grep -v '^#' > "$_td/old"
+    cat "$_td/ruhosts" "$_td/old" | grep . | sort -u > "$_td/allhosts"
     awk '!/^#/ {for(i=2;i<=NF;i++) print $i}' /etc/hosts 2>/dev/null > "$_td/inhosts"
-    awk 'NR==FNR{h[$1]=1; next} !($1 in h){print $1}' "$_td/inhosts" "$_td/ruhosts" > "$_td/final"
+    awk 'NR==FNR{h[$1]=1; next} !($1 in h){print $1}' "$_td/inhosts" "$_td/allhosts" > "$_td/final"
     _nfin="$(grep -c . "$_td/final" 2>/dev/null)"
-    _nall="$(grep -c . "$_td/ruhosts" 2>/dev/null)"
+    _nall="$(grep -c . "$_td/allhosts" 2>/dev/null)"
     if [ "$_nall" -gt "$_nfin" ]; then
         info "Уже есть в /etc/hosts: $((_nall - _nfin))"
     fi

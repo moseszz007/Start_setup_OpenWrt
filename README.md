@@ -159,7 +159,7 @@ Cloudflare, Google, Quad9, magicdns) поднимает временный `dnsp
 
 Пункт 21 делает это автоматически под твоего провайдера:
 1. берёт DNS провайдера из WAN (`ubus call network.interface.wan status` → `dns-server`);
-2. по 52 кластерам GGC из темы (список зашит в скрипт) разрешает `rr1-20---sn-*.googlevideo.com`
+2. по 54 кластерам GGC (52 из темы + `sn-gvnuxaxjvh-2x1e`, `sn-gvnuxaxjvh-2x1l`, замеченные в запросах клиентов) разрешает `rr1-20---sn-*.googlevideo.com`
    и `r1-6---sn-*.googlevideo.com` через DNS провайдера (8 потоков, ~20-30 с);
 3. проверяет все полученные IP через `http://ip-api.com/batch` и оставляет только `countryCode=RU`;
 4. пишет `/etc/ru-ggc.hosts` (`0.0.0.0 <host>`) и подключает его в dnsmasq
