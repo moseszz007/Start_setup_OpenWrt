@@ -14,7 +14,7 @@
 #    sh Start_setup_OpenWrt.sh --dry-run ...  # показать план без выполнения
 # ============================================================
 
-APP_VER="2.8"
+APP_VER="2.9"
 
 # ---------- Цвета (только в терминале) ----------
 if [ -t 1 ]; then
@@ -593,7 +593,13 @@ ZM_STEER_CUSTOM_FILE="${ZM_STEER_CUSTOM_FILE:-/etc/zm-steer/user/custom.lst}"
 ZM_CUSTOM_DOMAINS="rutor.is
 rutor.info
 2ip.io
-googlevideo.com"
+googlevideo.com
+youtube.com
+youtubei.googleapis.com
+ytimg.com
+ggpht.com
+youtu.be
+youtube-nocookie.com"
 
 _zm_steer_job_running() {   # <job>
     _zp="$(cat "$ZM_JOB_DIR/$1.pid" 2>/dev/null)"
@@ -699,7 +705,7 @@ install_steer_warp() {
 
     # 2. Свой список доменов (custom): сохраняем до выбора сервисов, иначе
     #    панель не даст отметить custom (пустой список она не выбирает).
-    info "Сохраняю свой список доменов Steer: rutor.is, rutor.info, 2ip.io, googlevideo.com"
+    info "Сохраняю свой список доменов Steer: rutor.is, rutor.info, 2ip.io, YouTube (youtube.com, googlevideo.com, ytimg.com, ggpht.com ...)"
     if ! _zm_steer_call steer_action steer list_set "custom|$ZM_CUSTOM_DOMAINS" 600; then
         err "Не удалось сохранить свой список доменов Steer (журнал: $ZM_JOB_DIR/steer.log)"
         add_result fail "Steer + WARP (AmneziaWG)"
