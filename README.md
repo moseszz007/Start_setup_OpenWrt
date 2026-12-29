@@ -1,4 +1,4 @@
-# Start_setup_OpenWrt 2.11
+# Start_setup_OpenWrt 2.12
 
 Установщик пакетов и утилит для OpenWrt (24.10 / 25.12, `opkg` и `apk`).
 
@@ -27,6 +27,11 @@ sh Start_setup_OpenWrt.sh --skip 12,19       # все, кроме указанн
 sh Start_setup_OpenWrt.sh --dry-run ...      # показать план и ничего не менять
 sh Start_setup_OpenWrt.sh --yes ...          # без вопросов (значения по умолчанию)
 sh Start_setup_OpenWrt.sh --no-preflight ... # без проверки окружения
+sh Start_setup_OpenWrt.sh --only 13,20       # (без --all) фильтр по всему списку
+sh Start_setup_OpenWrt.sh --profile-file f   # профили из своего файла (имя|пункты|описание)
+sh Start_setup_OpenWrt.sh --verify --profile home # после установки прогнать диагностику
+sh Start_setup_OpenWrt.sh --rollback         # откатить конфиги из последнего бэкапа
+sh Start_setup_OpenWrt.sh --list-backups     # список бэкапов конфигов
 sh Start_setup_OpenWrt.sh --update           # скачать свежую версию скрипта
 sh Start_setup_OpenWrt.sh --version          # версия
 sh Start_setup_OpenWrt.sh --help             # справка
@@ -38,7 +43,14 @@ sh Start_setup_OpenWrt.sh --help             # справка
 - **Профили установки** (`--profile base|dns|bypass|tv|home|all`) — готовые наборы
   пунктов для нового роутера, не нужно тыкать пункты вручную.
 - **Флаги**: `--only`, `--skip`, `--dry-run` (план без изменений), `--yes`
-  (без вопросов), `--no-preflight`, `--update` (обновить скрипт), `--version`.
+  (без вопросов), `--no-preflight`, `--verify` (диагностика после установки),
+  `--profile-file`, `--rollback` / `--list-backups`, `--update`, `--version`.
+  `--only`/`--skip` без выбора пунктов работают по всему списку; при запуске без
+  аргументов и не-tty stdin скрипт не «висит» в меню, а подсказывает флаги.
+- **Бэкапы конфигов**: перед работой сохраняет `/etc/config/{dnsproxy,zapret2,dhcp,firewall,network,zerotier,wireless}`,
+  `/etc/steer/spec.json`, `custom.lst` и `/etc/hosts` в `/root/StartSetup_backups/`
+  (держит последние 10), откат — `--rollback [каталог]`.
+- **Lock-файл** `/var/lock/start-setup.lock`: второй одновременный запуск не стартует.
 - **Проверка окружения** перед работой: версия OpenWrt/менеджер пакетов, интернет,
   время (NTP), свободная RAM и flash, конфликтующие `youtubeUnblock`.
 - Помечает в меню уже установленные пакеты и компоненты (`[+]` / `[ ]`); пункты
@@ -50,18 +62,19 @@ sh Start_setup_OpenWrt.sh --help             # справка
 - В тихом режиме пишет логи установки в `/tmp/setup-install.log` и показывает
   последние строки только при ошибке.
 - Сам ставит `wget`/`curl`/`ca-bundle`, если на роутере нет загрузчика.
-- **Диагностика** (пункт 23 `check`): интернет, DNS, DNS Proxy, YouTube, googlevideo,
-  Zapret 2, `GooglevideoWS`, DNS-feed, QUIC-блок, Steer/WARP, Usteer — таблица OK/FAIL.
+- **Диагностика** (пункт 24 `check`): интернет, DNS, DNS Proxy, YouTube, googlevideo,
+  Zapret 2, `GooglevideoWS`, DNS-feed, QUIC-блок, Steer/WARP (выход, режим, сервисы
+  `youtube`/`whatsapp`/`custom`, Свой список, живые туннели AmneziaWG), Usteer — таблица OK/FAIL.
 
 ## Профили установки
 
 | Профиль | Пункты | Назначение |
 |---|---|---|
 | `base` | 1-8 | только базовые пакеты |
-| `dns` | 9 10 22 | DNS Proxy + конфиг + тест DNS |
-| `bypass` | 11 13 14 20 | Zapret Manager, Zapret 2, WARP (steer), доработки Zapret 2 |
-| `tv` | 1-8 11 13 14 20 21 23 | роутер/приставка: база, обход, WARP, usteer, диагностика |
-| `home` | 1-8 9-20 21 23 | домашний роутер: всё, кроме теста DNS |
+| `dns` | 9 10 23 | DNS Proxy + конфиг + тест DNS |
+| `bypass` | 11 13 14 21 | Zapret Manager, Zapret 2, WARP (steer), доработки Zapret 2 |
+| `tv` | 1-8 11 13 14 21 22 24 | роутер/приставка: база, обход, WARP, usteer, диагностика |
+| `home` | 1-8 9-21 22 24 | домашний роутер: всё, кроме теста DNS |
 | `all` | 0 | установить всё |
 
 Примеры: `--profile home`, `--profile tv --yes`, `--profile bypass --dry-run`.
@@ -95,16 +108,17 @@ API используется только если прямая ссылка н�
 11. Zapret Manager.
 12. Rust (MTProto) из Zapret Manager + прозрачный режим.
 13. Zapret 2 + Flowseal general (ALT4) + доработки YouTube/Shorts, DNS-feed.
-14. Steer: YouTube, WhatsApp и свой список доменов через WARP (AmneziaWG): Steer и подключение WARP ставятся из Zapret Manager, в Steer отмечаются сервисы `youtube` (встроенный список `svc_youtube.lst`: youtube.com, googlevideo.com, ytimg.com, ggpht.com, youtubei.googleapis.com, youtu.be и др.), `whatsapp` и `custom` (rutor.is, rutor.info, 2ip.io, googlevideo.com) — весь этот трафик идёт через WARP.
-15. Internet Detector с русификатором.
-16. Тема Koka Modern.
-17. ZeroTier: демон + моя панель LuCI + мастер настройки (см. ниже).
-18. Фикс APK в LuCI (25.12).
-19. Отключение IPv6.
-20. Доработки Zapret 2: повторно применить `GooglevideoWS` (YouTube/Shorts) и DNS-feed.
-21. Usteer: роуминг Wi-Fi (802.11r/k/v) — пакет `usteer`, LuCI-приложение и русский перевод, служба включается и запускается.
-22. Тест DNS: замерить резолверы (UDP/DoT/DoH/DoQ) и выбрать лучший — ставит `bind-dig` (`dig`), поднимает каждого кандидата через временный `dnsproxy`, проверяет задержку и подмену/недоступность ответов.
-23. Диагностика: проверить интернет, DNS, DNS Proxy, YouTube, googlevideo, Zapret 2, `GooglevideoWS`, DNS-feed, QUIC-блок, Steer/WARP и Usteer — сводная таблица OK/FAIL.
+14. Steer: YouTube, WhatsApp и свой список доменов через WARP (AmneziaWG): Steer и подключение WARP ставятся из Zapret Manager, в Steer отмечаются сервисы `youtube` (встроенный список `svc_youtube.lst`: youtube.com, googlevideo.com, ytimg.com, ggpht.com, youtubei.googleapis.com, youtu.be и др.), `whatsapp` и `custom` (rutor.is, rutor.info, 2ip.io, googlevideo.com + доп. домены из `/etc/start-setup.domains` и `SETUP_CUSTOM_DOMAINS`) — весь этот трафик идёт через WARP.
+15. Steer: обновить каталог списков сервисов (ручной `catalog_refresh`).
+16. Internet Detector с русификатором.
+17. Тема Koka Modern.
+18. ZeroTier: демон + моя панель LuCI + мастер настройки (см. ниже).
+19. Фикс APK в LuCI (25.12).
+20. Отключение IPv6.
+21. Доработки Zapret 2: повторно применить `GooglevideoWS` (YouTube/Shorts) и DNS-feed.
+22. Usteer: роуминг Wi-Fi (802.11r/k/v) — пакет `usteer`, LuCI-приложение и русский перевод, служба включается и запускается.
+23. Тест DNS: замерить резолверы (UDP/DoT/DoH/DoQ) и выбрать лучший — ставит `bind-dig` (`dig`), поднимает каждого кандидата через временный `dnsproxy`, проверяет задержку и подмену/недоступность ответов; сохраняет результат в `/tmp/dnstest.last` (предыдущий — `/tmp/dnstest.prev`).
+24. Диагностика: проверить интернет, DNS, DNS Proxy, YouTube, googlevideo, Zapret 2, `GooglevideoWS`, DNS-feed, QUIC-блок, Steer/WARP, сервисы Steer, живые туннели AmneziaWG и Usteer — сводная таблица OK/FAIL.
 
 Пункт 14 выполняется и в режиме «Установить всё» (сразу после Zapret Manager):
 Steer ставится из Zapret Manager, затем панель поднимает WARP через AmneziaWG
@@ -147,7 +161,7 @@ RU-адрес и в ответе плеера выдаёт российские 
   nfqws2, чтобы `ipcache` знал имена хостов до первого TLS-коннекта;
 - убирается устаревшая nft-цепочка `youtubeUnblock`, если она осталась.
 
-## Тест DNS (пункт 22)
+## Тест DNS (пункт 23)
 
 Лёгкий разовый замер резолверов: ставит `bind-dig` (если нет), затем для каждого
 кандидата (Яндекс UDP/DoT, AliDNS UDP/DoH/DoQ, AdGuard DNS/Unfiltered DoT/DoH/DoQ,
@@ -158,6 +172,35 @@ Cloudflare, Google, Quad9, magicdns) поднимает временный `dnsp
 приватные/нулевые IP) и таймаутов, средняя/мин/макс задержка, затем топ-6 по
 средней задержке. Нагрузка — десятки DNS-запросов (~1 мин), демоном ничего не
 висит; список доменов можно переопределить `DNST_DOMAINS="..."`.
+
+## Бэкапы, откат и блокировка
+
+- Перед каждым запуском (кроме `--dry-run`) конфиги сохраняются в
+  `/root/StartSetup_backups/<дата>_run/backup.tar`: `/etc/config/{dnsproxy,zapret2,dhcp,firewall,network,zerotier,wireless}`,
+  `/etc/steer/spec.json`, `/etc/zm-steer/user/custom.lst`, `/etc/zm-steer/services`, `/etc/hosts`.
+  Хранятся последние 10 бэкапов.
+- `--rollback [DIR]` — восстановить конфиги из указанного (или последнего) бэкапа и
+  перезапустить dnsmasq/zapret2/firewall и применить спек Steer; `--list-backups` — список.
+- Lock `/var/lock/start-setup.lock`: одновременный второй запуск завершается с ошибкой.
+- Свои домены для «Своего списка» Steer: файл `/etc/start-setup.domains` (по одному
+  домену в строке, `#` — комментарий) или переменная `SETUP_CUSTOM_DOMAINS="a.com b.com"`;
+  они объединяются с базовым списком при установке пункта 14.
+- Свои профили: `--profile-file /path/file` — файл в формате `имя|пункты|описание`
+  (как встроенные), `--profile myname` ищет сначала в файле, потом во встроенных.
+
+## Troubleshooting
+
+- **YouTube залипает/не грузит:** `sh Start_setup_OpenWrt.sh --profile-file … ` не нужен —
+  запусти пункт 24 (или `--only check`). Проверь `steer explain www.youtube.com` — должен
+  показывать выход `zm_warp`/`ch`; если `direct` — не отмечен сервис `youtube` в Steer
+  (пункт 14) или не выбран выход (LuCI → Steer → Подключение).
+- **WARP не поднимается / нет интернета через туннель:** LuCI → Steer → Подключение →
+  WARP → «Авто» (или `steer_action warp_mode auto`); проверь `awg show` — handshake.
+- **DNS:** `--only dns-test` (пункт 23) — таблица резолверов и подмен; локальный DNS —
+  `nslookup ya.ru`.
+- **Что-то сломал после установки:** `--rollback` вернёт конфиги из последнего бэкапа.
+- **Скрипт не стартует второй раз:** проверь `/var/lock/start-setup.lock` (PID внутри);
+  если процесс мёртв — lock снимается автоматически при следующем запуске.
 
 ## Мастер ZeroTier (пункт 15)
 

@@ -14,7 +14,7 @@
 #    sh Start_setup_OpenWrt.sh --dry-run ...  # показать план без выполнения
 # ============================================================
 
-APP_VER="2.11"
+APP_VER="2.12"
 
 # ---------- Цвета (только в терминале) ----------
 if [ -t 1 ]; then
@@ -49,6 +49,79 @@ DRY_RUN="${DRY_RUN:-0}"
 NO_PREFLIGHT="${NO_PREFLIGHT:-0}"
 PREFLIGHT_DONE=0
 STATE_FILE="${STATE_FILE:-/etc/start-setup.state}"
+LOCK_DIR="${LOCK_DIR:-/var/lock/start-setup.lock}"
+BK_ROOT="${BK_ROOT:-/root/StartSetup_backups}"
+BK_KEEP="${BK_KEEP:-10}"
+PROFILE_FILE="${PROFILE_FILE:-}"
+ROLLBACK_DIR=""
+VERIFY_AFTER=0
+
+acquire_lock() {
+    mkdir -p "${LOCK_DIR%/*}" 2>/dev/null
+    if mkdir "$LOCK_DIR" 2>/dev/null; then
+        echo $$ > "$LOCK_DIR/pid"
+        trap 'rm -rf "$LOCK_DIR" 2>/dev/null' EXIT INT TERM HUP
+        return 0
+    fi
+    _lp="$(cat "$LOCK_DIR/pid" 2>/dev/null)"
+    if [ -n "$_lp" ] && ! kill -0 "$_lp" 2>/dev/null; then
+        rm -rf "$LOCK_DIR" 2>/dev/null
+        if mkdir "$LOCK_DIR" 2>/dev/null; then
+            echo $$ > "$LOCK_DIR/pid"
+            trap 'rm -rf "$LOCK_DIR" 2>/dev/null' EXIT INT TERM HUP
+            return 0
+        fi
+    fi
+    err "Скрипт уже запущен (PID ${_lp:-?}) — дождитесь завершения"
+    return 1
+}
+
+make_backup() {   # [tag]
+    _tag="${1:-run}"
+    mkdir -p "$BK_ROOT" 2>/dev/null || return 0
+    _bd="$BK_ROOT/$(date '+%Y%m%d_%H%M%S')_$_tag"
+    mkdir -p "$_bd" 2>/dev/null || return 0
+    _rels=""
+    for _f in etc/config/dnsproxy etc/config/zapret2 etc/config/dhcp etc/config/firewall \
+              etc/config/network etc/config/zerotier etc/config/wireless \
+              etc/steer/spec.json etc/zm-steer/user/custom.lst etc/zm-steer/services etc/hosts; do
+        [ -f "/$_f" ] && _rels="$_rels $_f"
+    done
+    if [ -n "$_rels" ]; then
+        # shellcheck disable=SC2086
+        ( cd / && tar -cf "$_bd/backup.tar" $_rels ) 2>/dev/null || rmdir "$_bd" 2>/dev/null
+    fi
+    if [ -f "$_bd/backup.tar" ]; then
+        printf '%s\n' "$_bd" > "$BK_ROOT/last"
+        info "Бэкап конфигов: $_bd"
+    fi
+    _cnt=0
+    for _d in $(ls -1dt "$BK_ROOT"/*/ 2>/dev/null); do
+        _cnt=$((_cnt + 1))
+        [ "$_cnt" -gt "$BK_KEEP" ] && rm -rf "$_d"
+    done
+    return 0
+}
+
+rollback_backup() {   # [dir]
+    _bd="${1:-}"
+    if [ -z "$_bd" ] && [ -f "$BK_ROOT/last" ]; then _bd="$(cat "$BK_ROOT/last" 2>/dev/null)"; fi
+    if [ -z "$_bd" ] && [ -d "$BK_ROOT" ]; then _bd="$(ls -1dt "$BK_ROOT"/*/ 2>/dev/null | head -n 1)"; fi
+    if [ -z "$_bd" ] || [ ! -f "$_bd/backup.tar" ]; then
+        err "Бэкапов нет в $BK_ROOT"
+        return 1
+    fi
+    step "Откат конфигов из $_bd"
+    tar -xf "$_bd/backup.tar" -C / || { err "Не удалось распаковать $_bd/backup.tar"; return 1; }
+    ok "Конфиги восстановлены из $_bd"
+    [ -x /etc/init.d/dnsmasq ] && { /etc/init.d/dnsmasq reload >/dev/null 2>&1 || /etc/init.d/dnsmasq restart >/dev/null 2>&1; }
+    [ -x /etc/init.d/zapret2 ] && /etc/init.d/zapret2 restart >/dev/null 2>&1
+    [ -x /etc/init.d/firewall ] && /etc/init.d/firewall reload >/dev/null 2>&1
+    if [ -x "$ZM_BACKEND" ]; then "$ZM_BACKEND" steer_action apply >/dev/null 2>&1 || true; fi
+    ok "Службы перезапущены"
+    add_result ok "Откат конфигов"
+    return 0
+}
 
 state_has() {   # <key>
     [ -f "$STATE_FILE" ] && grep -q "^$1|" "$STATE_FILE" 2>/dev/null
@@ -110,6 +183,7 @@ zapret|Zapret Manager: обход блокировок|
 tg-rust|Rust (MTProto): установка из Zapret Manager + прозрачный режим|
 zapret2|Zapret 2: установка из Zapret Manager + Flowseal general (ALT4)|zapret2|
 steer|Steer: WARP (AmneziaWG) + WhatsApp и свой список|
+steer-refresh|Steer: обновить каталог списков сервисов|
 internet-detector|Детектор интернета + русификатор|luci-app-internet-detector
 luci-theme-koka|Моя тема: скин и дашборд|luci-theme-koka
 zerotier|VPN: ZeroTier + моя панель LuCI|luci-app-zerotier
@@ -129,15 +203,19 @@ MAX_NUM=$((BASE_COUNT + FEAT_COUNT))
 # ---------- Профили установки: имя|пункты|описание ----------
 PROFILES="
 base|1-8|Только базовые пакеты
-dns|9 10 22|DNS Proxy + конфиг + тест DNS
-bypass|11 13 14 20|Zapret Manager, Zapret 2, WARP (steer), доработки Zapret 2
-tv|1-8 11 13 14 20 21 23|Роутер/приставка: база, обход блокировок, WARP, usteer, диагностика
-home|1-8 9-20 21 23|Домашний роутер: всё, кроме теста DNS
+dns|9 10 23|DNS Proxy + конфиг + тест DNS
+bypass|11 13 14 21|Zapret Manager, Zapret 2, WARP (steer), доработки Zapret 2
+tv|1-8 11 13 14 21 22 24|Роутер/приставка: база, обход блокировок, WARP, usteer, диагностика
+home|1-8 9-21 22 24|Домашний роутер: всё, кроме теста DNS
 all|0|Установить всё (как пункт 0)
 "
 
 profile_selection() {   # <имя профиля>
-    _ln="$(printf '%s\n' "$PROFILES" | grep "^$1|" | head -n 1)"
+    _ln=""
+    if [ -n "$PROFILE_FILE" ] && [ -f "$PROFILE_FILE" ]; then
+        _ln="$(grep -v '^[[:space:]]*#' "$PROFILE_FILE" 2>/dev/null | grep "^$1|" | head -n 1)"
+    fi
+    [ -n "$_ln" ] || _ln="$(printf '%s\n' "$PROFILES" | grep "^$1|" | head -n 1)"
     [ -n "$_ln" ] || return 1
     printf '%s' "$_ln" | cut -d'|' -f2
 }
@@ -147,6 +225,13 @@ profile_list() {
         [ -z "$_pn" ] && continue
         printf '  %-8s %-42s %s\n' "$_pn" "$_sel" "$_pd"
     done
+    if [ -n "$PROFILE_FILE" ] && [ -f "$PROFILE_FILE" ]; then
+        printf '\n  Из файла %s:\n' "$PROFILE_FILE"
+        grep -v '^[[:space:]]*#' "$PROFILE_FILE" 2>/dev/null | while IFS='|' read -r _pn _sel _pd; do
+            [ -z "$_pn" ] && continue
+            printf '  %-8s %-42s %s\n' "$_pn" "$_sel" "$_pd"
+        done
+    fi
 }
 
 # ---------- Проверка окружения перед работой ----------
@@ -343,6 +428,7 @@ install_pkg() {
     if $INSTALL_CMD "$1" >/tmp/setup-install.log 2>&1; then
         ok "$1 установлен"
         add_result ok "$1"
+        load_installed
     else
         err "Не удалось установить $1"
         tail -n 3 /tmp/setup-install.log 2>/dev/null | sed 's/^/       /'
@@ -700,8 +786,17 @@ install_steer_warp() {
 
     # 2. Свой список доменов (custom): сохраняем до выбора сервисов, иначе
     #    панель не даст отметить custom (пустой список она не выбирает).
-    info "Сохраняю свой список доменов Steer: rutor.is, rutor.info, 2ip.io, googlevideo.com"
-    if ! _zm_steer_call steer_action steer list_set "custom|$ZM_CUSTOM_DOMAINS" 600; then
+    # доп. домены: переменная SETUP_CUSTOM_DOMAINS и файл /etc/start-setup.domains
+    _cdoms="$ZM_CUSTOM_DOMAINS"
+    [ -n "$SETUP_CUSTOM_DOMAINS" ] && _cdoms="$_cdoms
+$SETUP_CUSTOM_DOMAINS"
+    if [ -f /etc/start-setup.domains ]; then
+        _cdoms="$_cdoms
+$(sed 's/#.*//' /etc/start-setup.domains 2>/dev/null | tr -d ' \t\r' | grep -v '^$')"
+    fi
+    _cdoms="$(printf '%s\n' "$_cdoms" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | grep -v '^$' | awk '!s[$0]++')"
+    info "Сохраняю свой список доменов Steer: rutor.is, rutor.info, 2ip.io, googlevideo.com (плюс /etc/start-setup.domains и SETUP_CUSTOM_DOMAINS)"
+    if ! _zm_steer_call steer_action steer list_set "custom|$_cdoms" 600; then
         err "Не удалось сохранить свой список доменов Steer (журнал: $ZM_JOB_DIR/steer.log)"
         add_result fail "Steer + WARP (AmneziaWG)"
         return 1
@@ -763,6 +858,24 @@ install_steer_warp() {
     [ "$_ok_custom" != "1" ] && warn "В Steer не отмечен свой список (custom)"
     [ "$_ok_dom" != "1" ] && warn "Свой список Steer не содержит googlevideo.com"
     add_result fail "Steer + WARP (AmneziaWG)"
+    return 1
+}
+
+# ---------- Обновление каталога списков Steer ----------
+refresh_steer_lists() {
+    step "Steer: обновление каталога списков"
+    if [ ! -x "$ZM_BACKEND" ]; then
+        err "Zapret Manager не установлен ($ZM_BACKEND)"
+        add_result fail "Steer: списки"
+        return 1
+    fi
+    if _zm_steer_call steer_action steer catalog_refresh "" 300; then
+        ok "Каталог списков обновлён (обновление идёт в фоне)"
+        add_result ok "Steer: списки"
+        return 0
+    fi
+    err "Не удалось обновить каталог списков (журнал: $ZM_JOB_DIR/steer.log)"
+    add_result fail "Steer: списки"
     return 1
 }
 
@@ -1416,7 +1529,10 @@ run_dnstest() {
         | awk -F'|' '{printf "    %2d) %-20s ср %4s мс (мин %s)\n", NR, $3, $1, $2}'
     echo "  Недоступные или с подменой:"
     awk -F'|' -v tot="$_tot" '$3>0 || $4>0 || $2!=tot {printf "    %-20s ок:%s/%s подозр:%s таймаут:%s\n", $1, $2, tot, $3, $4}' "$_res"
+    [ -f /tmp/dnstest.last ] && cp -f /tmp/dnstest.last /tmp/dnstest.prev 2>/dev/null
+    cp -f "$_res" /tmp/dnstest.last 2>/dev/null
     rm -f "$_res" /tmp/dnst.dnsproxy.log
+    info "Результат сохранён: /tmp/dnstest.last (предыдущий — /tmp/dnstest.prev)"
     ok "Тест DNS завершён"
     add_result ok "Тест DNS"
 }
@@ -1495,7 +1611,11 @@ run_healthcheck() {
         if printf '%s' "$_sst" | grep -q '"steer_running":true'; then
             _ex="$(printf '%s' "$_sst" | tr ',' '\n' | sed -n 's/.*"exit":"\([a-z]*\)".*/\1/p' | head -n 1)"
             _col="$(printf '%s' "$_sst" | tr ',' '\n' | sed -n 's/.*"warp_colo":"\([^"]*\).*/\1/p' | head -n 1)"
-            hc_line "Steer" 1 "выход: ${_ex:-?}${_col:+ ($_col)}"
+            _wm="$(printf '%s' "$_sst" | tr ',' '\n' | sed -n 's/.*"warp_mode":"\([^"]*\).*/\1/p' | head -n 1)"
+            _wi="$(printf '%s' "$_sst" | tr ',' '\n' | sed -n 's/.*"warp_iface":"\([^"]*\).*/\1/p' | head -n 1)"
+            _wd="${_ex:-?}"
+            [ -n "$_wm" ] && _wd="$_wd, режим $_wm${_wi:+ ($_wi)}"
+            hc_line "Steer" 1 "выход: ${_wd}${_col:+ колония $_col}"
             case "$_ex" in
                 warp)
                     if printf '%s' "$_sst" | grep -q '"warp_up":true'; then
@@ -1509,6 +1629,42 @@ run_healthcheck() {
         elif printf '%s' "$_sst" | grep -q '"installed":true'; then
             hc_line "Steer" 0 "установлен, но не запущен"
         fi
+    fi
+
+    # 7a. Сервисы Steer и свой список
+    if [ -f "$ZM_STEER_SEL" ]; then
+        _miss=""
+        for _s in youtube whatsapp custom; do
+            grep -qxF "$_s" "$ZM_STEER_SEL" 2>/dev/null || _miss="$_miss $_s"
+        done
+        if [ -z "$_miss" ]; then
+            hc_line "Steer: сервисы" 1 "youtube, whatsapp, custom"
+        else
+            hc_line "Steer: сервисы" 0 "не отмечены:$_miss"
+        fi
+        if [ -f "$ZM_STEER_CUSTOM_FILE" ] && grep -qxF googlevideo.com "$ZM_STEER_CUSTOM_FILE" 2>/dev/null; then
+            hc_line "Steer: Свой список" 1 "googlevideo.com есть"
+        else
+            hc_line "Steer: Свой список" 0 "нет googlevideo.com"
+        fi
+    fi
+
+    # 7b. Туннели AmneziaWG (handshake)
+    if command -v awg >/dev/null 2>&1 && awg show 2>/dev/null | grep -q '^interface:'; then
+        _awn="$(awg show 2>/dev/null | grep -c 'latest handshake: [0-9]')"
+        _awq="$(awg show 2>/dev/null | grep -c '^interface:')"
+        if [ "$_awn" -ge 1 ]; then
+            hc_line "AmneziaWG: туннели" 1 "живых $_awn из $_awq"
+        else
+            hc_line "AmneziaWG: туннели" 0 "handshake нет ни на одном ($_awq интерф.)"
+        fi
+    fi
+
+    # 7c. Пояснения по остаткам в hosts/addnhosts
+    _gh="$(grep -c 'googlevideo' /etc/hosts 2>/dev/null)"
+    [ "${_gh:-0}" -gt 0 ] && printf '  %b[info]%b В /etc/hosts есть %s строк googlevideo (ручные записи) — при steer на LAN не влияют\n' "$C_DIM" "$C_RST" "$_gh"
+    if uci -q get dhcp.@dnsmasq[0].addnhosts 2>/dev/null | grep -q 'ru-ggc'; then
+        printf '  %b[info]%b В dnsmasq остался addnhosts с ru-ggc — можно снять --ru-ggc-off (если используется старая версия)\n' "$C_DIM" "$C_RST"
     fi
 
     # 8. Usteer
@@ -1583,6 +1739,7 @@ run_feature() {
         zapret2)            install_zapret2 ;;
         zapret2-tuning)     apply_zapret2_tuning ;;
         steer)              install_steer_warp ;;
+        steer-refresh)      refresh_steer_lists ;;
         internet-detector)  install_internet_detector ;;
         luci-theme-koka)    install_koka_theme ;;
         zerotier)           install_zerotier ;;
@@ -1638,7 +1795,7 @@ EOF
 _feat_section() {   # <key>
     case "$1" in
         dnsproxy|dnsproxy-config) echo "DNS" ;;
-        zapret|tg-rust|zapret2|zapret2-tuning|steer) echo "ОБХОД БЛОКИРОВОК И WARP" ;;
+        zapret|tg-rust|zapret2|zapret2-tuning|steer|steer-refresh) echo "ОБХОД БЛОКИРОВОК И WARP" ;;
         internet-detector|zerotier) echo "СЕТЬ И VPN" ;;
         luci-theme-koka|fix-apk|ipv6-off|usteer) echo "СИСТЕМА" ;;
         dns-test|check) echo "ДИАГНОСТИКА" ;;
@@ -1646,11 +1803,43 @@ _feat_section() {   # <key>
     esac
 }
 
+menu_status_line() {
+    _st="zapret2: выкл"
+    _n="$(ps w 2>/dev/null | grep -c '[n]fqws2')"
+    [ "$_n" -ge 1 ] && _st="zapret2: nfqws2 $_n"
+    _ss="steer: —"
+    if [ -x "$ZM_BACKEND" ]; then
+        _s="$(menu_steer_status)"
+        if printf '%s' "$_s" | grep -q '"steer_running":true'; then
+            _ex="$(printf '%s' "$_s" | tr ',' '\n' | sed -n 's/.*"exit":"\([a-z]*\)".*/\1/p' | head -n 1)"
+            _wm="$(printf '%s' "$_s" | tr ',' '\n' | sed -n 's/.*"warp_mode":"\([^"]*\)".*/\1/p' | head -n 1)"
+            _wi="$(printf '%s' "$_s" | tr ',' '\n' | sed -n 's/.*"warp_iface":"\([^"]*\)".*/\1/p' | head -n 1)"
+            _ss="steer: ${_ex:-?}"
+            [ -n "$_wm" ] && _ss="$_ss/$_wm${_wi:+ $_wi}"
+        else
+            _ss="steer: выкл"
+        fi
+    fi
+    printf '%b  %s  |  %s%b\n' "$C_DIM" "$_st" "$_ss" "$C_RST"
+}
+
+menu_steer_status() {
+    _c="/tmp/start-setup.steer-status"
+    if [ -f "$_c" ] && [ $(( $(date +%s) - $(date -r "$_c" +%s 2>/dev/null || echo 0) )) -lt 30 ]; then
+        cat "$_c"
+        return 0
+    fi
+    _s="$("$ZM_BACKEND" steer_status 2>/dev/null)"
+    printf '%s' "$_s" > "$_c" 2>/dev/null
+    printf '%s' "$_s"
+}
+
 draw_menu() {
     [ -t 1 ] && clear 2>/dev/null
     printf '%b============================================================%b\n' "$C_BLU" "$C_RST"
     printf '%b  Start_setup_OpenWrt %s%b\n' "$C_BLD" "$APP_VER" "$C_RST"
     printf '%b  OpenWrt %s  |  %s  |  %s%b\n' "$C_DIM" "$RELEASE" "$ARCH" "$PKG_MGR" "$C_RST"
+    menu_status_line
     printf '%b============================================================%b\n' "$C_BLU" "$C_RST"
     printf '%b  [+] уже установлено   [ ] не установлено%b\n\n' "$C_DIM" "$C_RST"
 
@@ -1712,6 +1901,10 @@ Start_setup_OpenWrt $APP_VER
   sh $0 --yes ...                без вопросов (значения по умолчанию)
   sh $0 --no-preflight ...       без проверки окружения
   sh $0 --update                 скачать свежую версию скрипта
+  sh $0 --profile-file FILE      профили из своего файла (имя|пункты|описание)
+  sh $0 --verify ...             после установки прогнать диагностику (код 1 при FAIL)
+  sh $0 --rollback [DIR]         откатить конфиги из бэкапа (по умолчанию последний)
+  sh $0 --list-backups           список бэкапов конфигов
   sh $0 --version                версия скрипта
 EOF
 }
@@ -1874,8 +2067,12 @@ EOF
             done
         fi
         line
+        info "Это DRY-RUN: ничего не выполнено. Запустите без --dry-run, чтобы применить."
         return 0
     fi
+
+    acquire_lock || return 1
+    make_backup "run"
 
     if [ "$SELECTION" = "ALL" ]; then
         install_all
@@ -1937,6 +2134,17 @@ while [ $# -gt 0 ]; do
         --no-preflight) NO_PREFLIGHT=1 ;;
         --list-profiles) ACTION=listprofiles ;;
         --update) ACTION=update ;;
+        --list-backups) ACTION=listbackups ;;
+        --profile-file) shift; PROFILE_FILE="${1:-}" ;;
+        --profile-file=*) PROFILE_FILE="${1#*=}" ;;
+        --verify|--check) VERIFY_AFTER=1 ;;
+        --rollback)
+            ACTION=rollback
+            case "${2:-}" in
+                ''|-*) ;;
+                *) ROLLBACK_DIR="$2"; shift ;;
+            esac ;;
+        --rollback=*) ACTION=rollback; ROLLBACK_DIR="${1#*=}" ;;
         --only) shift; ONLY_NUMS="${1:-}" ;;
         --only=*) ONLY_NUMS="${1#*=}" ;;
         --skip) shift; SKIP_NUMS="${1:-}" ;;
@@ -1958,7 +2166,25 @@ case "$ACTION" in
     update)
         self_update
         exit $? ;;
+    rollback)
+        acquire_lock || exit 1
+        rollback_backup "${ROLLBACK_DIR:-}"
+        exit $? ;;
+    listbackups)
+        if [ -d "$BK_ROOT" ] && ls -1dt "$BK_ROOT"/*/ >/dev/null 2>&1; then
+            ls -1dt "$BK_ROOT"/*/ 2>/dev/null | head -n 20 | while IFS= read -r _d; do
+                [ -f "$_d/backup.tar" ] && printf '  %s\n' "${_d%/}"
+            done
+        else
+            echo "  Бэкапов пока нет ($BK_ROOT)"
+        fi
+        exit 0 ;;
 esac
+
+if [ -n "$PROFILE_FILE" ] && [ ! -f "$PROFILE_FILE" ]; then
+    err "Файл профилей не найден: $PROFILE_FILE"
+    exit 2
+fi
 
 if [ -n "$PROFILE" ]; then
     _psel="$(profile_selection "$PROFILE")"
@@ -1971,9 +2197,26 @@ if [ -n "$PROFILE" ]; then
     CHOICE="$_psel"
 fi
 
+# --only/--skip без явного выбора = фильтр по «всему»
+if [ -z "$CHOICE" ] && [ -z "$PROFILE" ] && { [ -n "$ONLY_NUMS" ] || [ -n "$SKIP_NUMS" ]; }; then
+    CHOICE="0"
+fi
+
 if [ -n "$CHOICE" ]; then
     run_selection "$CHOICE"
-    exit $?
+    _rc=$?
+    if [ "$VERIFY_AFTER" = "1" ]; then
+        PREFLIGHT_DONE=1
+        step "Проверка после установки (--verify)"
+        run_healthcheck || _rc=1
+    fi
+    exit $_rc
+fi
+
+if [ ! -t 0 ]; then
+    err "Нет выбора, а stdin не терминал — укажите пункты, --profile или --all"
+    usage
+    exit 2
 fi
 
 while true; do
