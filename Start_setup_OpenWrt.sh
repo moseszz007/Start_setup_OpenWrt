@@ -11,7 +11,7 @@
 #    sh Start_setup_OpenWrt.sh --all    # установить всё
 # ============================================================
 
-APP_VER="2.3"
+APP_VER="2.4"
 
 # ---------- Цвета (только в терминале) ----------
 if [ -t 1 ]; then
@@ -93,7 +93,7 @@ luci-theme-koka|Моя тема: скин и дашборд|luci-theme-koka
 zerotier|VPN: ZeroTier + моя панель LuCI|luci-app-zerotier
 fix-apk|Фикс установки локальных пакетов в LuCI|
 ipv6-off|Полное отключение IPv6|
-zapret2-tuning|Доработки Zapret 2: YouTube/Shorts, DNS-feed, QUIC|zapret2|
+zapret2-tuning|Доработки Zapret 2: YouTube/Shorts, DNS-feed|zapret2|
 usteer|Usteer: роуминг Wi-Fi (802.11r/k/v) + LuCI|usteer|
 "
 
@@ -702,16 +702,14 @@ install_tg_rust() {
     add_result ok "Rust (MTProto)"
 }
 
-# ---------- Доработки Zapret 2 (YouTube/Shorts, DNS-feed, QUIC) ----------
+# ---------- Доработки Zapret 2 (YouTube/Shorts, DNS-feed) ----------
 # 1) GooglevideoWS: убираем wssize_first_retry (поддельный RST убивал первый коннект к
 #    CDN и health-check Shorts) и добавляем c.youtube.com (generate_204).
 # 2) DNS-feed: DNS-ответы (udp/53) отдаём в nfqws2 (queue main qnum), чтобы ipcache
 #    знал имена до первого TLS-коннекта.
 # 3) Убираем устаревшую nft-цепочку youtubeUnblock, если она осталась.
-# 4) Включаем блок QUIC (UDP 80/443 LAN->WAN) через Zapret Manager: браузеры сразу
-#    откатываются на TCP, где работает десинк.
 apply_zapret2_tuning() {
-    info "Применяю доработки Zapret 2 (YouTube WS, DNS-feed, QUIC-блок)"
+    info "Применяю доработки Zapret 2 (YouTube WS, DNS-feed)"
     if uci -q get zapret2.GooglevideoWS >/dev/null 2>&1; then
         uci set zapret2.GooglevideoWS.enabled='1'
         uci set zapret2.GooglevideoWS.script="$(printf '%s\n' \
@@ -753,13 +751,6 @@ EOF
         ok "Служба youtubeUnblock остановлена"
     fi
 
-    if ubus list 2>/dev/null | grep -qx 'zapret-manager'; then
-        ubus call zapret-manager system_toggle_quic '{"mode":"on"}' >/dev/null 2>&1 || true
-        uci -q commit firewall 2>/dev/null || true
-    else
-        warn "ubus zapret-manager недоступен — QUIC-блок не включён"
-    fi
-
     [ -x /etc/init.d/zapret2 ] && /etc/init.d/zapret2 restart >/dev/null 2>&1
     /etc/init.d/firewall restart >/dev/null 2>&1 || true
     sleep 2
@@ -771,14 +762,13 @@ EOF
     printf '%s' "$_gw_script" | grep -q 'wssize_first_retry' || _tune_ok=$((_tune_ok + 1))
     [ "$(ps w 2>/dev/null | grep -c '[n]fqws2')" -ge 1 ] && _tune_ok=$((_tune_ok + 1))
     nft list ruleset 2>/dev/null | grep -q 'dns_feed_postrouting' && _tune_ok=$((_tune_ok + 1))
-    nft list ruleset 2>/dev/null | grep -q 'Block_UDP_443' && _tune_ok=$((_tune_ok + 1))
 
-    if [ "$_tune_ok" -ge 6 ]; then
-        ok "Доработки Zapret 2 применены (YouTube WS, DNS-feed, QUIC-блок)"
+    if [ "$_tune_ok" -ge 5 ]; then
+        ok "Доработки Zapret 2 применены (YouTube WS, DNS-feed)"
         add_result ok "Zapret 2: доработки"
         return 0
     fi
-    warn "Доработки Zapret 2 применены не полностью ($_tune_ok/6) — проверьте вручную"
+    warn "Доработки Zapret 2 применены не полностью ($_tune_ok/5) — проверьте вручную"
     add_result fail "Zapret 2: доработки"
     return 1
 }

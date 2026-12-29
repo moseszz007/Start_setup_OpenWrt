@@ -1,4 +1,4 @@
-# Start_setup_OpenWrt 2.3
+# Start_setup_OpenWrt 2.4
 
 Установщик пакетов и утилит для OpenWrt (24.10 / 25.12, `opkg` и `apk`).
 
@@ -54,14 +54,14 @@ API используется только если прямая ссылка н�
 10. Только конфиг DNS Proxy.
 11. Zapret Manager.
 12. Rust (MTProto) из Zapret Manager + прозрачный режим.
-13. Zapret 2 + Flowseal general (ALT4) + доработки YouTube/Shorts, DNS-feed, QUIC-блок.
+13. Zapret 2 + Flowseal general (ALT4) + доработки YouTube/Shorts, DNS-feed.
 14. Steer: WhatsApp и свой список доменов через MASQUE (WARP через HTTP/3): Steer и подключение MASQUE ставятся из Zapret Manager, трафик WhatsApp и своего списка (rutor.is, rutor.info, 2ip.io, googlevideo.com) идёт через MASQUE.
 15. Internet Detector с русификатором.
 16. Тема Koka Modern.
 17. ZeroTier: демон + моя панель LuCI + мастер настройки (см. ниже).
 18. Фикс APK в LuCI (25.12).
 19. Отключение IPv6.
-20. Доработки Zapret 2: повторно применить `GooglevideoWS` (YouTube/Shorts), DNS-feed и QUIC-блок.
+20. Доработки Zapret 2: повторно применить `GooglevideoWS` (YouTube/Shorts) и DNS-feed.
 21. Usteer: роуминг Wi-Fi (802.11r/k/v) — пакет `usteer`, LuCI-приложение и русский перевод, служба включается и запускается.
 
 Пункт 14 выполняется и в режиме «Установить всё» (сразу после Zapret Manager):
@@ -93,9 +93,7 @@ googlevideo.com); если порт 443 недоступен, панель са�
   DNS-ответы `udp sport 53` ловятся в `postrouting` (после NAT; steer dnsd отвечает
   с порта 5300, а NAT возвращает 53 только в postrouting) и отправляются в очередь
   nfqws2, чтобы `ipcache` знал имена хостов до первого TLS-коннекта;
-- убирается устаревшая nft-цепочка `youtubeUnblock`, если она осталась;
-- включается блок QUIC (UDP 80/443 LAN→WAN) через Zapret Manager
-  (`Block_UDP_80/443`), чтобы браузеры сразу переходили на TCP.
+- убирается устаревшая nft-цепочка `youtubeUnblock`, если она осталась.
 
 ## Мастер ZeroTier (пункт 15)
 
