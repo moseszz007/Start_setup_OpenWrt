@@ -1,4 +1,4 @@
-# Start_setup_OpenWrt 2.2
+# Start_setup_OpenWrt 2.3
 
 Установщик пакетов и утилит для OpenWrt (24.10 / 25.12, `opkg` и `apk`).
 
@@ -62,6 +62,7 @@ API используется только если прямая ссылка н�
 18. Фикс APK в LuCI (25.12).
 19. Отключение IPv6.
 20. Доработки Zapret 2: повторно применить `GooglevideoWS` (YouTube/Shorts), DNS-feed и QUIC-блок.
+21. Usteer: роуминг Wi-Fi (802.11r/k/v) — пакет `usteer`, LuCI-приложение и русский перевод, служба включается и запускается.
 
 Пункт 14 выполняется и в режиме «Установить всё» (сразу после Zapret Manager):
 Steer ставится из Zapret Manager, затем панель регистрирует ключи MASQUE

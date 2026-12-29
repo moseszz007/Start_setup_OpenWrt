@@ -11,7 +11,7 @@
 #    sh Start_setup_OpenWrt.sh --all    # установить всё
 # ============================================================
 
-APP_VER="2.2"
+APP_VER="2.3"
 
 # ---------- Цвета (только в терминале) ----------
 if [ -t 1 ]; then
@@ -94,6 +94,7 @@ zerotier|VPN: ZeroTier + моя панель LuCI|luci-app-zerotier
 fix-apk|Фикс установки локальных пакетов в LuCI|
 ipv6-off|Полное отключение IPv6|
 zapret2-tuning|Доработки Zapret 2: YouTube/Shorts, DNS-feed, QUIC|zapret2|
+usteer|Usteer: роуминг Wi-Fi (802.11r/k/v) + LuCI|usteer|
 "
 
 BASE_COUNT=$(printf '%s\n' "$PACKAGES" | grep -c '|')
@@ -1158,6 +1159,39 @@ disable_ipv6() {
     add_result ok "Отключение IPv6"
 }
 
+# ---------- Usteer (роуминг Wi-Fi) ----------
+install_usteer() {
+    step "Usteer (роуминг Wi-Fi 802.11r/k/v)"
+    install_pkg usteer
+    if [ ! -x /sbin/usteerd ] && [ ! -x /etc/init.d/usteer ]; then
+        err "Пакет usteer не установлен"
+        add_result fail "Usteer"
+        return 1
+    fi
+
+    info "Ставлю LuCI-приложение usteer"
+    $INSTALL_CMD luci-app-usteer >>/tmp/setup-install.log 2>&1 || warn "luci-app-usteer не установился"
+    $INSTALL_CMD luci-i18n-usteer-ru >>/tmp/setup-install.log 2>&1 || true
+
+    [ -f /etc/config/usteer ] || warn "Нет /etc/config/usteer — конфиг по умолчанию не создан"
+
+    if [ -x /etc/init.d/usteer ]; then
+        /etc/init.d/usteer enable >/dev/null 2>&1
+        /etc/init.d/usteer restart >/dev/null 2>&1
+        sleep 1
+    fi
+    rm -rf /tmp/luci-indexcache* 2>/dev/null
+
+    if [ -x /etc/init.d/usteer ] && /etc/init.d/usteer running >/dev/null 2>&1; then
+        ok "Usteer запущен (LuCI → Сеть → Usteer)"
+        add_result ok "Usteer"
+    else
+        warn "Usteer установлен, но служба не запущена — проверьте Wi-Fi/hostapd и настройки в LuCI"
+        add_result fail "Usteer"
+        return 1
+    fi
+}
+
 # ---------- Запуск компонентов ----------
 run_feature() {
     case "$1" in
@@ -1173,6 +1207,7 @@ run_feature() {
         zerotier)           install_zerotier ;;
         fix-apk)            fix_apk_luci ;;
         ipv6-off)           disable_ipv6 ;;
+        usteer)             install_usteer ;;
         *)                  err "Неизвестный компонент: $1" ;;
     esac
 }
@@ -1206,6 +1241,7 @@ EOF
     install_zerotier
     fix_apk_luci
     disable_ipv6
+    install_usteer
 }
 
 # ---------- Меню ----------
