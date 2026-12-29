@@ -1,17 +1,20 @@
 #!/bin/sh
 # ============================================================
-#  Start_setup_OpenWrt 2.0
+#  Start_setup_OpenWrt
 #  Установщик пакетов и утилит для OpenWrt
 #  https://github.com/moseszz007/Start_setup_OpenWrt
 #
 #  Использование:
-#    sh Start_setup_OpenWrt.sh          # интерактивное меню
-#    sh Start_setup_OpenWrt.sh 1 4 9    # сразу выбранные пункты
-#    sh Start_setup_OpenWrt.sh 2-5      # диапазон пунктов
-#    sh Start_setup_OpenWrt.sh --all    # установить всё
+#    sh Start_setup_OpenWrt.sh                # интерактивное меню
+#    sh Start_setup_OpenWrt.sh 1 4 9          # сразу выбранные пункты
+#    sh Start_setup_OpenWrt.sh 2-5            # диапазон пунктов
+#    sh Start_setup_OpenWrt.sh --all          # установить всё
+#    sh Start_setup_OpenWrt.sh --profile home # профиль установки
+#    sh Start_setup_OpenWrt.sh --only 13,20   # только указанные пункты
+#    sh Start_setup_OpenWrt.sh --dry-run ...  # показать план без выполнения
 # ============================================================
 
-APP_VER="2.6"
+APP_VER="2.7"
 
 # ---------- Цвета (только в терминале) ----------
 if [ -t 1 ]; then
@@ -39,6 +42,25 @@ line() { printf '%b%s%b\n' "$C_DIM" "-------------------------------------------
 SUM_OK=0
 SUM_FAIL=0
 SUM_LINES=""
+
+# ---------- Флаги и состояние ----------
+FORCE_YES="${FORCE_YES:-0}"
+DRY_RUN="${DRY_RUN:-0}"
+NO_PREFLIGHT="${NO_PREFLIGHT:-0}"
+PREFLIGHT_DONE=0
+STATE_FILE="${STATE_FILE:-/etc/start-setup.state}"
+
+state_has() {   # <key>
+    [ -f "$STATE_FILE" ] && grep -q "^$1|" "$STATE_FILE" 2>/dev/null
+}
+
+state_set() {   # <key>
+    [ "$DRY_RUN" = "1" ] && return 0
+    mkdir -p "${STATE_FILE%/*}" 2>/dev/null
+    grep -v "^$1|" "$STATE_FILE" > "$STATE_FILE.tmp" 2>/dev/null
+    printf '%s|%s|%s\n' "$1" "$(date '+%F %T')" "v$APP_VER" >> "$STATE_FILE.tmp"
+    mv -f "$STATE_FILE.tmp" "$STATE_FILE"
+}
 
 add_result() {
     if [ "$1" = "ok" ]; then
@@ -96,12 +118,81 @@ ipv6-off|Полное отключение IPv6|
 zapret2-tuning|Доработки Zapret 2: YouTube/Shorts, DNS-feed|zapret2|
 usteer|Usteer: роуминг Wi-Fi (802.11r/k/v) + LuCI|usteer|
 dns-test|Тест DNS: замерить резолверы и выбрать лучший|bind-dig|
+check|Диагностика: DNS, YouTube, zapret2, WARP/steer|
 "
 
 BASE_COUNT=$(printf '%s\n' "$PACKAGES" | grep -c '|')
 FEAT_COUNT=$(printf '%s\n' "$FEATURES" | grep -c '|')
 FEAT_START=$((BASE_COUNT + 1))
 MAX_NUM=$((BASE_COUNT + FEAT_COUNT))
+
+# ---------- Профили установки: имя|пункты|описание ----------
+PROFILES="
+base|1-8|Только базовые пакеты
+dns|9 10 22|DNS Proxy + конфиг + тест DNS
+bypass|11 13 14 20|Zapret Manager, Zapret 2, WARP (steer), доработки Zapret 2
+tv|1-8 11 13 14 20 21 23|Роутер/приставка: база, обход блокировок, WARP, usteer, диагностика
+home|1-8 9 10 11 12 13 14 15 16 17 18 19 20 21 23|Домашний роутер: всё, кроме теста DNS
+all|0|Установить всё (как пункт 0)
+"
+
+profile_selection() {   # <имя профиля>
+    _ln="$(printf '%s\n' "$PROFILES" | grep "^$1|" | head -n 1)"
+    [ -n "$_ln" ] || return 1
+    printf '%s' "$_ln" | cut -d'|' -f2
+}
+
+profile_list() {
+    printf '%s\n' "$PROFILES" | while IFS='|' read -r _pn _sel _pd; do
+        [ -z "$_pn" ] && continue
+        printf '  %-8s %-42s %s\n' "$_pn" "$_sel" "$_pd"
+    done
+}
+
+# ---------- Проверка окружения перед работой ----------
+preflight_check() {
+    [ "$NO_PREFLIGHT" = "1" ] && return 0
+    [ "$PREFLIGHT_DONE" = "1" ] && return 0
+    PREFLIGHT_DONE=1
+    step "Проверка окружения"
+    ok "OpenWrt ${RELEASE} (${ARCH}), пакеты: ${PKG_MGR}"
+
+    # интернет
+    _pf_net=0
+    if command -v curl >/dev/null 2>&1; then
+        _c="$(curl -s -m 5 -o /dev/null -w '%{http_code}' http://connectivitycheck.gstatic.com/generate_204 2>/dev/null)"
+        [ "$_c" = "204" ] || _c="$(curl -s -m 5 -o /dev/null -w '%{http_code}' https://ya.ru 2>/dev/null)"
+        case "$_c" in 200|204|301|302) _pf_net=1 ;; esac
+    fi
+    if [ "$_pf_net" = "1" ]; then ok "Интернет есть"; else warn "Интернет не отвечает — установка пакетов может не сработать"; fi
+
+    # время (без него ломаются TLS/DoH/DoT)
+    _yr="$(date +%Y 2>/dev/null)"
+    case "$_yr" in ''|*[!0-9]*) _yr=0 ;; esac
+    if [ "$_yr" -ge 2024 ]; then
+        ok "Время: $(date '+%F %T')"
+    else
+        warn "Время не синхронизировано ($(date 2>/dev/null)) — включите NTP, иначе TLS/DoH могут не работать"
+    fi
+
+    # память и место
+    _mem="$(awk '/^MemAvailable:/{print int($2/1024); exit}' /proc/meminfo 2>/dev/null)"
+    if [ -n "$_mem" ]; then
+        if [ "$_mem" -lt 40 ]; then warn "Мало свободной RAM: ${_mem} МБ"; else ok "Свободно RAM: ${_mem} МБ"; fi
+    fi
+    _free="$(df -k /overlay 2>/dev/null | awk 'NR==2{print $4}')"
+    [ -n "$_free" ] || _free="$(df -k / 2>/dev/null | awk 'NR==2{print $4}')"
+    case "$_free" in ''|*[!0-9]*) ;; *)
+        if [ "$_free" -lt 4096 ]; then warn "Мало места на flash: $((_free / 1024)) МБ"; else ok "Свободно на flash: $((_free / 1024)) МБ"; fi ;;
+    esac
+
+    # конфликты
+    if [ -f /usr/share/nftables.d/ruleset-post/537-youtubeUnblock.nft ] || \
+       { [ -x /etc/init.d/youtubeUnblock ] && /etc/init.d/youtubeUnblock running 2>/dev/null; }; then
+        info "Найден устаревший youtubeUnblock — пункт zapret2-tuning его уберёт"
+    fi
+    return 0
+}
 
 # ---------- Мои репозитории ----------
 GH_USER="moseszz007"
@@ -915,6 +1006,7 @@ install_koka_theme() {
 # ---- ZeroTier: мастер настройки ----
 # Вопрос вида "да/нет"; Enter = да
 zt_ask() {   # <вопрос>
+    [ "$FORCE_YES" = "1" ] && return 0
     printf '%b%s [Y/n]:%b ' "$C_CYN" "$1" "$C_RST"
     read -r _a
     case "${_a:-y}" in
@@ -929,6 +1021,12 @@ ask_zerotier_id() {
     # если сеть уже настроена — предлагаем её же по Enter
     _def=$(uci -q show zerotier 2>/dev/null \
         | sed -n "s/^zerotier\.[^.]*\.id='\([0-9a-fA-F]\{16\}\)'$/\1/p" | head -n 1)
+
+    # неинтерактивный режим: берём существующую сеть или пропускаем
+    if [ "$FORCE_YES" = "1" ]; then
+        ZEROTIER_NET_ID="$_def"
+        return 0
+    fi
 
     echo ""
     if [ -n "$_def" ]; then
@@ -1314,6 +1412,158 @@ run_dnstest() {
     add_result ok "Тест DNS"
 }
 
+# ---------- Диагностика после настройки ----------
+HC_OK=0
+HC_FAIL=0
+
+hc_line() {   # <проверка> <ok 0|1> [подробности]
+    if [ "$2" = "1" ]; then
+        printf '  %b[ OK ]%b %s%b%s%b\n' "$C_GRN" "$C_RST" "$1" "$C_DIM" "${3:+ — $3}" "$C_RST"
+        HC_OK=$((HC_OK + 1))
+    else
+        printf '  %b[FAIL]%b %s%b%s%b\n' "$C_RED" "$C_RST" "$1" "$C_DIM" "${3:+ — $3}" "$C_RST"
+        HC_FAIL=$((HC_FAIL + 1))
+    fi
+}
+
+run_healthcheck() {
+    step "Диагностика"
+    HC_OK=0; HC_FAIL=0
+
+    # 1. Интернет
+    _c=""
+    if command -v curl >/dev/null 2>&1; then
+        _c="$(curl -s -m 6 -o /dev/null -w '%{http_code}' http://connectivitycheck.gstatic.com/generate_204 2>/dev/null)"
+        [ "$_c" = "204" ] || _c="$(curl -s -m 6 -o /dev/null -w '%{http_code}' https://ya.ru 2>/dev/null)"
+    fi
+    case "$_c" in 200|204|301|302) hc_line "Интернет" 1 "HTTP $_c" ;; *) hc_line "Интернет" 0 "нет ответа" ;; esac
+
+    # 2. Локальный DNS (через dnsmasq/dnsproxy)
+    if nslookup ya.ru 2>/dev/null | grep -q 'Address'; then
+        hc_line "DNS (локальный резолвер)" 1 "ya.ru резолвится"
+    else
+        hc_line "DNS (локальный резолвер)" 0 "ya.ru не резолвится"
+    fi
+
+    # 3. DNS Proxy
+    if [ -x /usr/bin/dnsproxy ]; then
+        if ps w 2>/dev/null | grep -q '[d]nsproxy'; then
+            hc_line "DNS Proxy (dnsproxy)" 1 "запущен"
+        else
+            hc_line "DNS Proxy (dnsproxy)" 0 "не запущен"
+        fi
+    fi
+
+    # 4. YouTube
+    _c="$(curl -s -m 8 -o /dev/null -w '%{http_code}' https://www.youtube.com/ 2>/dev/null)"
+    case "$_c" in 200|301|302) hc_line "YouTube (www.youtube.com)" 1 "HTTP $_c" ;; *) hc_line "YouTube (www.youtube.com)" 0 "HTTP ${_c:-000}" ;; esac
+
+    # 5. Googlevideo
+    _c="$(curl -s -m 8 -o /dev/null -w '%{http_code}' https://rr2---sn-5goeen7y.c.youtube.com/generate_204 2>/dev/null)"
+    if [ "$_c" = "204" ]; then hc_line "Googlevideo (generate_204)" 1 "HTTP 204"; else hc_line "Googlevideo (generate_204)" 0 "HTTP ${_c:-000}"; fi
+
+    # 6. Zapret 2
+    if [ -d /opt/zapret2 ] || [ -f /etc/config/zapret2 ]; then
+        _n="$(ps w 2>/dev/null | grep -c '[n]fqws2')"
+        if [ "$_n" -ge 1 ]; then hc_line "Zapret 2 (nfqws2)" 1 "процессов: $_n"; else hc_line "Zapret 2 (nfqws2)" 0 "процессы не запущены"; fi
+        _g="$(uci -q get zapret2.GooglevideoWS.enabled 2>/dev/null)"
+        if [ "$_g" = "1" ]; then hc_line "Профиль GooglevideoWS" 1 "включён"; else hc_line "Профиль GooglevideoWS" 0 "выключен"; fi
+        if nft list ruleset 2>/dev/null | grep -q 'dns_feed_postrouting'; then
+            hc_line "DNS-feed (nft postrouting)" 1 "правило есть"
+        else
+            hc_line "DNS-feed (nft postrouting)" 0 "правила нет"
+        fi
+        if nft list ruleset 2>/dev/null | grep -q 'Block_UDP_443'; then
+            printf '  %b[info]%b QUIC-блок: включён\n' "$C_DIM" "$C_RST"
+        else
+            printf '  %b[info]%b QUIC-блок: выключен\n' "$C_DIM" "$C_RST"
+        fi
+    fi
+
+    # 7. Steer / WARP
+    if [ -x "$ZM_BACKEND" ]; then
+        _sst="$("$ZM_BACKEND" steer_status 2>/dev/null)"
+        if printf '%s' "$_sst" | grep -q '"steer_running":true'; then
+            _ex="$(printf '%s' "$_sst" | tr ',' '\n' | sed -n 's/.*"exit":"\([a-z]*\)".*/\1/p' | head -n 1)"
+            _col="$(printf '%s' "$_sst" | tr ',' '\n' | sed -n 's/.*"warp_colo":"\([^"]*\).*/\1/p' | head -n 1)"
+            hc_line "Steer" 1 "выход: ${_ex:-?}${_col:+ ($_col)}"
+            case "$_ex" in
+                warp)
+                    if printf '%s' "$_sst" | grep -q '"warp_up":true'; then
+                        hc_line "WARP (AmneziaWG)" 1 "туннель поднят${_col:+ ($_col)}"
+                    else
+                        hc_line "WARP (AmneziaWG)" 0 "туннель не поднят"
+                    fi ;;
+                masque)
+                    hc_line "WARP (MASQUE)" 1 "выход masque" ;;
+            esac
+        elif printf '%s' "$_sst" | grep -q '"installed":true'; then
+            hc_line "Steer" 0 "установлен, но не запущен"
+        fi
+    fi
+
+    # 8. Usteer
+    if [ -x /etc/init.d/usteer ]; then
+        if /etc/init.d/usteer running >/dev/null 2>&1; then
+            hc_line "Usteer" 1 "запущен"
+        else
+            hc_line "Usteer" 0 "не запущен"
+        fi
+    fi
+
+    echo ""
+    if [ "$HC_FAIL" = "0" ]; then
+        ok "Диагностика: всё в порядке ($HC_OK проверок)"
+        add_result ok "Диагностика"
+        return 0
+    fi
+    warn "Диагностика: проблем — $HC_FAIL из $((HC_OK + HC_FAIL))"
+    add_result fail "Диагностика"
+    return 1
+}
+
+# ---------- Обновление самого скрипта ----------
+self_update() {
+    _url="https://raw.githubusercontent.com/moseszz007/Start_setup_OpenWrt/refs/heads/main/Start_setup_OpenWrt.sh"
+    ensure_downloader || { err "Нет wget/curl для загрузки"; return 1; }
+    _new="/tmp/Start_setup_OpenWrt.sh.new"
+    rm -f "$_new"
+    info "Скачиваю свежую версию скрипта с GitHub"
+    if ! fetch_file "$_url" "$_new" || [ ! -s "$_new" ]; then
+        err "Не удалось скачать $_url"
+        return 1
+    fi
+    _nv="$(sed -n 's/^APP_VER="\([^"]*\)".*/\1/p' "$_new" | head -n 1)"
+    if [ -z "$_nv" ]; then
+        err "Скачанный файл не похож на скрипт"
+        rm -f "$_new"
+        return 1
+    fi
+    if [ "$_nv" = "$APP_VER" ]; then
+        ok "У вас уже последняя версия ($APP_VER)"
+        rm -f "$_new"
+        return 0
+    fi
+    ok "Доступна версия $_nv (у вас $APP_VER)"
+    case "$0" in
+        ""|sh|-sh|ash|bash|/bin/sh|*/sh) _self="" ;;
+        *) _self="$0" ;;
+    esac
+    if [ -n "$_self" ] && [ -f "$_self" ] && [ -w "$_self" ]; then
+        cp -f "$_self" "${_self}.bak" 2>/dev/null
+        cat "$_new" > "$_self" && chmod +x "$_self" 2>/dev/null
+        rm -f "$_new"
+        ok "Скрипт обновлён: $_self (бэкап ${_self}.bak)"
+        info "Перезапустите: sh $_self"
+    else
+        mv -f "$_new" /tmp/Start_setup_OpenWrt.sh
+        chmod +x /tmp/Start_setup_OpenWrt.sh 2>/dev/null
+        ok "Новая версия сохранена: /tmp/Start_setup_OpenWrt.sh"
+        info "Запустите: sh /tmp/Start_setup_OpenWrt.sh"
+    fi
+    return 0
+}
+
 # ---------- Запуск компонентов ----------
 run_feature() {
     case "$1" in
@@ -1331,8 +1581,15 @@ run_feature() {
         ipv6-off)           disable_ipv6 ;;
         usteer)             install_usteer ;;
         dns-test)           run_dnstest ;;
+        check)              run_healthcheck ;;
         *)                  err "Неизвестный компонент: $1" ;;
     esac
+    _rf_rc=$?
+    case "$1" in
+        dns-test|check) ;;
+        *) [ "$_rf_rc" = "0" ] && state_set "$1" ;;
+    esac
+    return "$_rf_rc"
 }
 
 install_all() {
@@ -1354,20 +1611,32 @@ install_all() {
 $PACKAGES
 EOF
 
-    install_dnsproxy
-    install_zapret
-    install_tg_rust
-    install_zapret2
-    install_steer_warp
-    install_internet_detector
-    install_koka_theme
-    install_zerotier
-    fix_apk_luci
-    disable_ipv6
-    install_usteer
+    run_feature dnsproxy
+    run_feature zapret
+    run_feature tg-rust
+    run_feature zapret2
+    run_feature steer
+    run_feature internet-detector
+    run_feature luci-theme-koka
+    run_feature zerotier
+    run_feature fix-apk
+    run_feature ipv6-off
+    run_feature usteer
+    run_healthcheck
 }
 
 # ---------- Меню ----------
+_feat_section() {   # <key>
+    case "$1" in
+        dnsproxy|dnsproxy-config) echo "DNS" ;;
+        zapret|tg-rust|zapret2|zapret2-tuning|steer) echo "ОБХОД БЛОКИРОВОК И WARP" ;;
+        internet-detector|zerotier) echo "СЕТЬ И VPN" ;;
+        luci-theme-koka|fix-apk|ipv6-off|usteer) echo "СИСТЕМА" ;;
+        dns-test|check) echo "ДИАГНОСТИКА" ;;
+        *) echo "ПРОЧЕЕ" ;;
+    esac
+}
+
 draw_menu() {
     [ -t 1 ] && clear 2>/dev/null
     printf '%b============================================================%b\n' "$C_BLU" "$C_RST"
@@ -1387,11 +1656,22 @@ draw_menu() {
 $PACKAGES
 EOF
 
-    printf '\n%b  КОМПОНЕНТЫ%b\n' "$C_CYN" "$C_RST"
     _i=$FEAT_START
+    _cur_sec=""
     while IFS='|' read -r key desc pkg; do
         [ -z "$key" ] && continue
-        if [ -n "$pkg" ] && is_installed "$pkg"; then _pc="$C_GRN"; _mark="+"; else _pc="$C_DIM"; _mark=" "; fi
+        _sec="$(_feat_section "$key")"
+        if [ "$_sec" != "$_cur_sec" ]; then
+            printf '\n%b  %s%b\n' "$C_CYN" "$_sec" "$C_RST"
+            _cur_sec="$_sec"
+        fi
+        if [ -n "$pkg" ] && is_installed "$pkg"; then
+            _pc="$C_GRN"; _mark="+"
+        elif [ -z "$pkg" ] && state_has "$key"; then
+            _pc="$C_GRN"; _mark="+"
+        else
+            _pc="$C_DIM"; _mark=" "
+        fi
         printf '  %b[%s]%b %2d) %-25s %b%s%b\n' "$_pc" "$_mark" "$C_RST" "$_i" "$key" "$C_DIM" "$desc" "$C_RST"
         _i=$((_i + 1))
     done <<EOF
@@ -1404,16 +1684,26 @@ EOF
     printf '  %bq%b) Выход\n' "$C_RED" "$C_RST"
     line
     printf '%b  Можно выбрать несколько: 1 4 7, диапазон 2-5 или 0 — всё%b\n' "$C_DIM" "$C_RST"
+    printf '%b  Флаги: --profile home | --only 13,20 | --skip 12 | --dry-run | --yes | --update%b\n' "$C_DIM" "$C_RST"
 }
 
 usage() {
     cat <<EOF
 Start_setup_OpenWrt $APP_VER
 
-  sh $0            интерактивное меню
-  sh $0 1 4 9      выбранные пункты
-  sh $0 2-5        диапазон пунктов
-  sh $0 --all      установить всё
+  sh $0                          интерактивное меню
+  sh $0 1 4 9                    выбранные пункты
+  sh $0 2-5                      диапазон пунктов
+  sh $0 --all                    установить всё
+  sh $0 --profile NAME           профиль установки (см. --list-profiles)
+  sh $0 --list-profiles          показать профили
+  sh $0 --only 13,20             только указанные пункты
+  sh $0 --skip 12,19             все, кроме указанных пунктов
+  sh $0 --dry-run ...            показать план и ничего не менять
+  sh $0 --yes ...                без вопросов (значения по умолчанию)
+  sh $0 --no-preflight ...       без проверки окружения
+  sh $0 --update                 скачать свежую версию скрипта
+  sh $0 --version                версия скрипта
 EOF
 }
 
@@ -1469,6 +1759,44 @@ $FEATURES
 EOF
 }
 
+pkg_name_by_num() {   # <num>
+    _n=1
+    while IFS='|' read -r pkg desc; do
+        [ -z "$pkg" ] && continue
+        if [ "$_n" -eq "$1" ]; then printf '%s' "$pkg"; return 0; fi
+        _n=$((_n + 1))
+    done <<EOF
+$PACKAGES
+EOF
+}
+
+feature_line_by_num() {   # <num> -> "key — описание"
+    _n=$FEAT_START
+    while IFS='|' read -r key desc pkg; do
+        [ -z "$key" ] && continue
+        if [ "$_n" -eq "$1" ]; then printf '%s — %s' "$key" "$desc"; return 0; fi
+        _n=$((_n + 1))
+    done <<EOF
+$FEATURES
+EOF
+}
+
+filter_only() {   # <selection> <only>
+    _o=""
+    for _n in $1; do
+        case " $2 " in *" $_n "*) _o="$_o $_n" ;; esac
+    done
+    printf '%s' "$_o"
+}
+
+filter_skip() {   # <selection> <skip>
+    _o=""
+    for _n in $1; do
+        case " $2 " in *" $_n "*) ;; *) _o="$_o $_n" ;; esac
+    done
+    printf '%s' "$_o"
+}
+
 # ---------- Главный сценарий ----------
 run_selection() {
     SELECTION=$(expand_selection "$1")
@@ -1480,6 +1808,65 @@ run_selection() {
     SUM_OK=0
     SUM_FAIL=0
     SUM_LINES=""
+
+    # --only / --skip
+    if [ -n "$ONLY_NUMS" ] || [ -n "$SKIP_NUMS" ]; then
+        if [ "$SELECTION" = "ALL" ]; then
+            SELECTION=""
+            _k=1
+            while [ "$_k" -le "$MAX_NUM" ]; do
+                SELECTION="$SELECTION $_k"
+                _k=$((_k + 1))
+            done
+        fi
+        if [ -n "$ONLY_NUMS" ]; then
+            _o="$(expand_selection "$ONLY_NUMS")"
+            [ "$_o" = "ALL" ] || SELECTION="$(filter_only "$SELECTION" "$_o")"
+        fi
+        if [ -n "$SKIP_NUMS" ]; then
+            _s="$(expand_selection "$SKIP_NUMS")"
+            if [ "$_s" = "ALL" ]; then SELECTION=""; else SELECTION="$(filter_skip "$SELECTION" "$_s")"; fi
+        fi
+    fi
+    if [ "$SELECTION" != "ALL" ]; then
+        SELECTION="$(printf '%s\n' $SELECTION | sort -n | uniq | tr '\n' ' ' | sed 's/ *$//')"
+        [ -n "$SELECTION" ] && SELECTION=" $SELECTION"
+    fi
+    if [ -z "$SELECTION" ]; then
+        err "После --only/--skip ничего не осталось"
+        return 1
+    fi
+
+    preflight_check
+
+    if [ "$DRY_RUN" = "1" ]; then
+        step "DRY-RUN — план действий (ничего не выполняется)"
+        if [ "$SELECTION" = "ALL" ]; then
+            printf '  %2d) Установить всё: базовые пакеты и все компоненты\n' 0
+            while IFS='|' read -r pkg desc; do
+                [ -z "$pkg" ] && continue
+                printf '      пакет %s — %s\n' "$pkg" "$desc"
+            done <<EOF
+$PACKAGES
+EOF
+            printf '%s\n' "$FEATURES" | while IFS='|' read -r key desc pkg; do
+                [ -z "$key" ] && continue
+                printf '      %s — %s\n' "$key" "$desc"
+            done
+        else
+            for num in $SELECTION; do
+                if [ "$num" -ge 1 ] && [ "$num" -le "$BASE_COUNT" ]; then
+                    printf '  %2d) пакет %s\n' "$num" "$(pkg_name_by_num "$num")"
+                elif [ "$num" -ge "$FEAT_START" ] && [ "$num" -le "$MAX_NUM" ]; then
+                    printf '  %2d) %s\n' "$num" "$(feature_line_by_num "$num")"
+                else
+                    err "Пункта $num нет (доступно 1-$MAX_NUM)"
+                fi
+            done
+        fi
+        line
+        return 0
+    fi
 
     if [ "$SELECTION" = "ALL" ]; then
         install_all
@@ -1517,20 +1904,66 @@ run_selection() {
     echo ""
     if [ "$SUM_FAIL" -eq 0 ]; then
         printf '%b  Готово: успешно %s, ошибок нет%b\n' "$C_GRN" "$SUM_OK" "$C_RST"
-    else
-        printf '%b  Успешно: %s   С ошибками: %s%b\n' "$C_YEL" "$SUM_OK" "$SUM_FAIL" "$C_RST"
+        line
+        return 0
     fi
+    printf '%b  Успешно: %s   С ошибками: %s%b\n' "$C_YEL" "$SUM_OK" "$SUM_FAIL" "$C_RST"
     line
-    return 0
+    return 1
 }
 
-if [ $# -gt 0 ]; then
+# ---------- Разбор аргументов ----------
+ACTION=""
+CHOICE=""
+ONLY_NUMS=""
+SKIP_NUMS=""
+PROFILE=""
+while [ $# -gt 0 ]; do
     case "$1" in
         -h|--help) usage; exit 0 ;;
-        -a|--all) choice="0" ;;
-        *) choice="$*" ;;
+        -V|--version) printf 'Start_setup_OpenWrt %s\n' "$APP_VER"; exit 0 ;;
+        -a|--all) CHOICE="0" ;;
+        -y|--yes) FORCE_YES=1 ;;
+        -n|--dry-run) DRY_RUN=1 ;;
+        --no-preflight) NO_PREFLIGHT=1 ;;
+        --list-profiles) ACTION=listprofiles ;;
+        --update) ACTION=update ;;
+        --only) shift; ONLY_NUMS="${1:-}" ;;
+        --only=*) ONLY_NUMS="${1#*=}" ;;
+        --skip) shift; SKIP_NUMS="${1:-}" ;;
+        --skip=*) SKIP_NUMS="${1#*=}" ;;
+        -p|--profile) shift; PROFILE="${1:-}" ;;
+        --profile=*) PROFILE="${1#*=}" ;;
+        --) shift; CHOICE="$CHOICE $*"; break ;;
+        -*) err "Неизвестный флаг: $1"; usage; exit 2 ;;
+        *) CHOICE="$CHOICE $1" ;;
     esac
-    run_selection "$choice"
+    shift
+done
+
+case "$ACTION" in
+    listprofiles)
+        printf 'Профили установки:\n'
+        profile_list
+        exit 0 ;;
+    update)
+        self_update
+        exit $? ;;
+esac
+
+if [ -n "$PROFILE" ]; then
+    _psel="$(profile_selection "$PROFILE")"
+    if [ -z "$_psel" ]; then
+        err "Неизвестный профиль: $PROFILE"
+        profile_list
+        exit 2
+    fi
+    info "Профиль $PROFILE: пункты $_psel"
+    CHOICE="$_psel"
+fi
+
+if [ -n "$CHOICE" ]; then
+    run_selection "$CHOICE"
     exit $?
 fi
 

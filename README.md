@@ -1,4 +1,4 @@
-# Start_setup_OpenWrt 2.6
+# Start_setup_OpenWrt 2.7
 
 Установщик пакетов и утилит для OpenWrt (24.10 / 25.12, `opkg` и `apk`).
 
@@ -8,24 +8,64 @@
 sh <(wget -O - https://raw.githubusercontent.com/moseszz007/Start_setup_OpenWrt/refs/heads/main/Start_setup_OpenWrt.sh)
 ```
 
+Быстрый старт на новом роутере одной строкой:
+
+```sh
+wget -O - https://raw.githubusercontent.com/moseszz007/Start_setup_OpenWrt/refs/heads/main/Start_setup_OpenWrt.sh | sh -s -- --profile home
+```
+
 Без интерактивного меню:
 
 ```sh
-sh Start_setup_OpenWrt.sh --all      # установить всё
-sh Start_setup_OpenWrt.sh 1 4 9      # выбранные пункты
-sh Start_setup_OpenWrt.sh 2-5        # диапазон пунктов
-sh Start_setup_OpenWrt.sh --help     # справка
+sh Start_setup_OpenWrt.sh --all              # установить всё
+sh Start_setup_OpenWrt.sh --profile home     # профиль: base, dns, bypass, tv, home, all
+sh Start_setup_OpenWrt.sh --list-profiles    # показать профили
+sh Start_setup_OpenWrt.sh 1 4 9              # выбранные пункты
+sh Start_setup_OpenWrt.sh 2-5                # диапазон пунктов
+sh Start_setup_OpenWrt.sh --only 13,20       # только указанные пункты
+sh Start_setup_OpenWrt.sh --skip 12,19       # все, кроме указанных
+sh Start_setup_OpenWrt.sh --dry-run ...      # показать план и ничего не менять
+sh Start_setup_OpenWrt.sh --yes ...          # без вопросов (значения по умолчанию)
+sh Start_setup_OpenWrt.sh --no-preflight ... # без проверки окружения
+sh Start_setup_OpenWrt.sh --update           # скачать свежую версию скрипта
+sh Start_setup_OpenWrt.sh --version          # версия
+sh Start_setup_OpenWrt.sh --help             # справка
 ```
 
 ## Что умеет
 
 - Определяет `opkg`/`apk` и версию прошивки, показывает их в шапке меню.
-- Помечает в меню уже установленные пакеты (`[+]` / `[ ]`).
-- Принимает несколько пунктов сразу, диапазоны и запятые.
-- Короткий итог в конце: что установилось, что упало.
+- **Профили установки** (`--profile base|dns|bypass|tv|home|all`) — готовые наборы
+  пунктов для нового роутера, не нужно тыкать пункты вручную.
+- **Флаги**: `--only`, `--skip`, `--dry-run` (план без изменений), `--yes`
+  (без вопросов), `--no-preflight`, `--update` (обновить скрипт), `--version`.
+- **Проверка окружения** перед работой: версия OpenWrt/менеджер пакетов, интернет,
+  время (NTP), свободная RAM и flash, конфликтующие `youtubeUnblock`.
+- Помечает в меню уже установленные пакеты и компоненты (`[+]` / `[ ]`); пункты
+  сгруппированы по разделам (DNS, обход блокировок и WARP, сеть/VPN, система,
+  диагностика). Применённые компоненты записываются в `/etc/start-setup.state`.
+- Принимает несколько пунктов сразу, диапазоны и запятые; номера сортируются
+  по порядку (зависимости соблюдаются).
+- Короткий итог в конце: что установилось, что упало; код возврата ≠ 0 при ошибках.
 - В тихом режиме пишет логи установки в `/tmp/setup-install.log` и показывает
   последние строки только при ошибке.
 - Сам ставит `wget`/`curl`/`ca-bundle`, если на роутере нет загрузчика.
+- **Диагностика** (пункт 23 `check`): интернет, DNS, DNS Proxy, YouTube, googlevideo,
+  Zapret 2, `GooglevideoWS`, DNS-feed, QUIC-блок, Steer/WARP, Usteer — таблица OK/FAIL.
+
+## Профили установки
+
+| Профиль | Пункты | Назначение |
+|---|---|---|
+| `base` | 1-8 | только базовые пакеты |
+| `dns` | 9 10 22 | DNS Proxy + конфиг + тест DNS |
+| `bypass` | 11 13 14 20 | Zapret Manager, Zapret 2, WARP (steer), доработки Zapret 2 |
+| `tv` | 1-8 11 13 14 20 21 23 | роутер/приставка: база, обход, WARP, usteer, диагностика |
+| `home` | 1-8 9-21 23 | домашний роутер: всё, кроме теста DNS |
+| `all` | 0 | установить всё |
+
+Примеры: `--profile home`, `--profile tv --yes`, `--profile bypass --dry-run`.
+Применённые компоненты пишутся в `/etc/start-setup.state` (используется для `[+]` в меню).
 
 ## Мои пакеты
 
@@ -64,6 +104,7 @@ API используется только если прямая ссылка н�
 20. Доработки Zapret 2: повторно применить `GooglevideoWS` (YouTube/Shorts) и DNS-feed.
 21. Usteer: роуминг Wi-Fi (802.11r/k/v) — пакет `usteer`, LuCI-приложение и русский перевод, служба включается и запускается.
 22. Тест DNS: замерить резолверы (UDP/DoT/DoH/DoQ) и выбрать лучший — ставит `bind-dig` (`dig`), поднимает каждого кандидата через временный `dnsproxy`, проверяет задержку и подмену/недоступность ответов.
+23. Диагностика: проверить интернет, DNS, DNS Proxy, YouTube, googlevideo, Zapret 2, `GooglevideoWS`, DNS-feed, QUIC-блок, Steer/WARP и Usteer — сводная таблица OK/FAIL.
 
 Пункт 14 выполняется и в режиме «Установить всё» (сразу после Zapret Manager):
 Steer ставится из Zapret Manager, затем панель поднимает WARP через AmneziaWG
