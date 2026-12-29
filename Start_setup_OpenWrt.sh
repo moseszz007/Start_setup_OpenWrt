@@ -11,7 +11,7 @@
 #    sh Start_setup_OpenWrt.sh --all    # установить всё
 # ============================================================
 
-APP_VER="2.5"
+APP_VER="2.6"
 
 # ---------- Цвета (только в терминале) ----------
 if [ -t 1 ]; then
@@ -95,6 +95,7 @@ fix-apk|Фикс установки локальных пакетов в LuCI|
 ipv6-off|Полное отключение IPv6|
 zapret2-tuning|Доработки Zapret 2: YouTube/Shorts, DNS-feed|zapret2|
 usteer|Usteer: роуминг Wi-Fi (802.11r/k/v) + LuCI|usteer|
+dns-test|Тест DNS: замерить резолверы и выбрать лучший|bind-dig|
 "
 
 BASE_COUNT=$(printf '%s\n' "$PACKAGES" | grep -c '|')
@@ -1174,6 +1175,145 @@ install_usteer() {
     fi
 }
 
+# ---------- Тест DNS-резолверов ----------
+# Лёгкий разовый тест: каждый кандидат поднимается временным dnsproxy на
+# 127.0.0.1:5399, запросы идут через dig (пакет bind-dig). Нагрузка — десятки
+# DNS-запросов, демоном ничего не висит.
+_DT_CANDIDATES="
+Яндекс UDP|77.88.8.8
+Яндекс DoT|tls://common.dot.dns.yandex.net
+AliDNS UDP|223.5.5.5
+AliDNS DoH|https://dns.alidns.com/dns-query
+AliDNS DoQ|quic://dns.alidns.com:853
+AdGuard DNS DoT|tls://dns.adguard-dns.com
+AdGuard DNS DoH|https://dns.adguard-dns.com/dns-query
+AdGuard DNS DoQ|quic://dns.adguard-dns.com:853
+AdGuard Unf DoH|https://unfiltered.adguard-dns.com/dns-query
+AdGuard Unf DoT|tls://unfiltered.adguard-dns.com
+Cloudflare UDP|1.1.1.1
+Cloudflare DoT|tls://cloudflare-dns.com
+Cloudflare DoH|https://cloudflare-dns.com/dns-query
+Google UDP|8.8.8.8
+Google DoT|tls://dns.google
+Google DoH|https://dns.google/dns-query
+Quad9 UDP|9.9.9.9
+Quad9 DoT|tls://dns.quad9.net
+magicdns DoH|https://dns.magicdns.ru/dns-query
+"
+_DT_DOMAINS="${DNST_DOMAINS:-ya.ru vk.com google.com youtube.com rutracker.org instagram.com openai.com}"
+_DT_BOOTSTRAP="${DNST_BOOTSTRAP:-77.88.8.8}"
+_DT_PORT="${DNST_PORT:-5399}"
+_DT_TIMEOUT="${DNST_TIMEOUT:-3}"
+_DT_PID=""
+
+_dt_start() {   # <upstream>
+    _bargs=""
+    for _b in $_DT_BOOTSTRAP; do _bargs="$_bargs --bootstrap $_b"; done
+    # shellcheck disable=SC2086
+    /usr/bin/dnsproxy --listen 127.0.0.1 --port "$_DT_PORT" \
+        --upstream "$1" $_bargs --timeout "${_DT_TIMEOUT}s" >/tmp/dnst.dnsproxy.log 2>&1 &
+    _DT_PID=$!
+    _i=0
+    while [ "$_i" -lt 25 ]; do
+        _o="$(dig +time=1 +tries=1 @127.0.0.1 -p "$_DT_PORT" example.com A 2>/dev/null)"
+        printf '%s' "$_o" | grep -q 'Query time' && return 0
+        _i=$((_i + 1)); sleep 0.2
+    done
+    return 1
+}
+
+_dt_stop() {
+    [ -n "$_DT_PID" ] && kill "$_DT_PID" 2>/dev/null
+    wait "$_DT_PID" 2>/dev/null
+    _DT_PID=""
+}
+
+_dt_bench() {   # <label|upstream> -> "label|ok|bad|fail|avg|min|max"
+    _label="${1%%|*}"
+    _up="${1#*|}"
+    _tot=0; for _d in $_DT_DOMAINS; do _tot=$((_tot + 1)); done
+    if ! _dt_start "$_up"; then
+        _dt_stop
+        printf '%s|0|0|%s|0|0|0\n' "$_label" "$_tot"
+        return 0
+    fi
+    _ok=0; _bad=0; _fail=0; _sum=0; _min=99999; _max=0
+    for _d in $_DT_DOMAINS; do
+        _o="$(dig +time="$_DT_TIMEOUT" +tries=1 +stats @127.0.0.1 -p "$_DT_PORT" "$_d" A 2>/dev/null)"
+        _t="$(printf '%s\n' "$_o" | sed -n 's/.*Query time: \([0-9][0-9]*\) msec.*/\1/p' | head -n 1)"
+        _st="$(printf '%s\n' "$_o" | sed -n 's/.*status: \([A-Z]*\),.*/\1/p' | head -n 1)"
+        _ips="$(printf '%s\n' "$_o" | awk '/^;; ANSWER SECTION:/{f=1;next} /^;;/{f=0} f && $4=="A"{print $5}')"
+        if [ -z "$_t" ]; then
+            _fail=$((_fail + 1)); continue
+        fi
+        if [ "$_st" != "NOERROR" ] || [ -z "$_ips" ]; then
+            _bad=$((_bad + 1)); continue
+        fi
+        _susp=0
+        for _ip in $_ips; do
+            case "$_ip" in
+                0.*|127.*|10.*|192.168.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*) _susp=1 ;;
+            esac
+        done
+        if [ "$_susp" = "1" ]; then _bad=$((_bad + 1)); continue; fi
+        _ok=$((_ok + 1)); _sum=$((_sum + _t))
+        [ "$_t" -lt "$_min" ] && _min="$_t"
+        [ "$_t" -gt "$_max" ] && _max="$_t"
+    done
+    _dt_stop
+    [ "$_ok" -gt 0 ] || _min=0
+    _avg=0; [ "$_ok" -gt 0 ] && _avg=$((_sum / _ok))
+    printf '%s|%s|%s|%s|%s|%s|%s\n' "$_label" "$_ok" "$_bad" "$_fail" "$_avg" "$_min" "$_max"
+}
+
+run_dnstest() {
+    step "Тест DNS-резолверов"
+    if ! command -v dig >/dev/null 2>&1; then
+        info "Ставлю dig (пакет bind-dig)"
+        if ! $INSTALL_CMD bind-dig >/tmp/setup-install.log 2>&1; then
+            err "Не удалось установить bind-dig"
+            add_result fail "Тест DNS"
+            return 1
+        fi
+        ok "bind-dig установлен"
+    fi
+    if [ ! -x /usr/bin/dnsproxy ]; then
+        err "dnsproxy не найден — тест невозможен"
+        add_result fail "Тест DNS"
+        return 1
+    fi
+
+    _res="/tmp/dnst.result"
+    : > "$_res"
+    _tot=0; for _d in $_DT_DOMAINS; do _tot=$((_tot + 1)); done
+    info "Домены: $_DT_DOMAINS"
+    echo "  Резолвер             ок     подозр  таймаут  ср.мс  мин  макс"
+    printf '%s\n' "$_DT_CANDIDATES" | while IFS= read -r _c; do
+        [ -z "$_c" ] && continue
+        _r="$(_dt_bench "$_c")"
+        printf '%s\n' "$_r" >> "$_res"
+        _l="${_r%%|*}"; _rest="${_r#*|}"
+        _ok="$(printf '%s' "$_rest" | cut -d'|' -f1)"
+        _bad="$(printf '%s' "$_rest" | cut -d'|' -f2)"
+        _fail="$(printf '%s' "$_rest" | cut -d'|' -f3)"
+        _avg="$(printf '%s' "$_rest" | cut -d'|' -f4)"
+        _min="$(printf '%s' "$_rest" | cut -d'|' -f5)"
+        _max="$(printf '%s' "$_rest" | cut -d'|' -f6)"
+        printf '  %-20s %s/%s   %-6s  %-7s  %4s  %3s  %4s\n' \
+            "$_l" "$_ok" "$_tot" "$_bad" "$_fail" "$_avg" "$_min" "$_max"
+    done
+    echo "  --------------------------------------------------------------------"
+    echo "  Лучшие (без ошибок и подмен, по средней задержке):"
+    awk -F'|' -v tot="$_tot" '$3==0 && $4==0 && $2==tot {printf "%s|%s|%s\n", $5, $6, $1}' "$_res" \
+        | sort -t'|' -k1,1n | head -n 6 \
+        | awk -F'|' '{printf "    %2d) %-20s ср %4s мс (мин %s)\n", NR, $3, $1, $2}'
+    echo "  Недоступные или с подменой:"
+    awk -F'|' -v tot="$_tot" '$3>0 || $4>0 || $2!=tot {printf "    %-20s ок:%s/%s подозр:%s таймаут:%s\n", $1, $2, tot, $3, $4}' "$_res"
+    rm -f "$_res" /tmp/dnst.dnsproxy.log
+    ok "Тест DNS завершён"
+    add_result ok "Тест DNS"
+}
+
 # ---------- Запуск компонентов ----------
 run_feature() {
     case "$1" in
@@ -1190,6 +1330,7 @@ run_feature() {
         fix-apk)            fix_apk_luci ;;
         ipv6-off)           disable_ipv6 ;;
         usteer)             install_usteer ;;
+        dns-test)           run_dnstest ;;
         *)                  err "Неизвестный компонент: $1" ;;
     esac
 }
