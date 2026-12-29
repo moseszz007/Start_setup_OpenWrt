@@ -14,7 +14,7 @@
 #    sh Start_setup_OpenWrt.sh --dry-run ...  # показать план без выполнения
 # ============================================================
 
-APP_VER="2.7"
+APP_VER="2.8"
 
 # ---------- Цвета (только в терминале) ----------
 if [ -t 1 ]; then
@@ -116,6 +116,7 @@ zerotier|VPN: ZeroTier + моя панель LuCI|luci-app-zerotier
 fix-apk|Фикс установки локальных пакетов в LuCI|
 ipv6-off|Полное отключение IPv6|
 zapret2-tuning|Доработки Zapret 2: YouTube/Shorts, DNS-feed|zapret2|
+ru-ggc|RU GGC: блокировать российские кэши YouTube (по DNS провайдера)|
 usteer|Usteer: роуминг Wi-Fi (802.11r/k/v) + LuCI|usteer|
 dns-test|Тест DNS: замерить резолверы и выбрать лучший|bind-dig|
 check|Диагностика: DNS, YouTube, zapret2, WARP/steer|
@@ -129,10 +130,10 @@ MAX_NUM=$((BASE_COUNT + FEAT_COUNT))
 # ---------- Профили установки: имя|пункты|описание ----------
 PROFILES="
 base|1-8|Только базовые пакеты
-dns|9 10 22|DNS Proxy + конфиг + тест DNS
+dns|9 10 23|DNS Proxy + конфиг + тест DNS
 bypass|11 13 14 20|Zapret Manager, Zapret 2, WARP (steer), доработки Zapret 2
-tv|1-8 11 13 14 20 21 23|Роутер/приставка: база, обход блокировок, WARP, usteer, диагностика
-home|1-8 9 10 11 12 13 14 15 16 17 18 19 20 21 23|Домашний роутер: всё, кроме теста DNS
+tv|1-8 11 13 14 20 22 24|Роутер/приставка: база, обход блокировок, WARP, usteer, диагностика
+home|1-8 9-20 22 24|Домашний роутер: всё, кроме блокировки RU GGC и теста DNS
 all|0|Установить всё (как пункт 0)
 "
 
@@ -1564,6 +1565,215 @@ self_update() {
     return 0
 }
 
+# ---------- Блокировка российских кэшей YouTube (RU GGC) ----------
+# Российские кэширующие узлы googlevideo (GGC) с осени 2026 отдают видео очень
+# медленно (см. Flowseal/zapret-discord-youtube#18271). Скрипт находит rr/r-хосты
+# кластеров GGC по DNS провайдера, проверяет IP (страна RU) через ip-api.com и
+# заворачивает их в 0.0.0.0 через dnsmasq (addnhosts) — клиент выбирает зарубежные
+# узлы. Список кластеров собран из обсуждения #18271 (52 кластера).
+RU_GGC_CLUSTERS="
+sn-1giz7n7l
+sn-2of5f5-5i
+sn-4g5e6ns6
+sn-4g5e6nsr
+sn-4g5e6nsz
+sn-4g5e6nzs
+sn-4g5edndl
+sn-4g5ednky
+sn-4g5ednsz
+sn-4g5lznl6
+sn-4g5lznl7
+sn-4g5lznlz
+sn-aj4g55-5t
+sn-aj5go5-5i
+sn-aj5goc-5j
+sn-f5f7kn7e
+sn-f5f7lnly
+sn-g5njvh-n8vl
+sn-gvnuxaxjvh-axqd
+sn-gvnuxaxjvh-n8ml
+sn-hgn7rnll
+sn-hxb54vo-045e
+sn-hxb54vo-3046
+sn-hxb54vo-304d
+sn-hxb54vo-304k
+sn-hxb54vo-304s
+sn-hxb54vo-304z
+sn-hxb54vo-bvwl
+sn-jvhnu5g-c35z
+sn-jvhnu5g-n8ve7
+sn-jvhnu5g-n8vk
+sn-jvhnu5g-n8vr
+sn-jvhnu5g-n8vy
+sn-jvhnu5g-p3ue
+sn-oj1gi5-54
+sn-oxuctoxu-axqe
+sn-oxuctoxu-n8vl
+sn-oxuctoxu-xbvl
+sn-q4fl6n6z
+sn-q4fl6nsd
+sn-q4fzen7e
+sn-q4fzen7l
+sn-u14g55-5m
+sn-u14g55-cf
+sn-xguxaxjvh-2x1e
+sn-xguxaxjvh-304e
+sn-xguxaxjvh-8v1e
+sn-xguxaxjvh-8v1s
+sn-xguxaxjvh-bvwe
+sn-xguxaxjvh-bvws
+sn-xguxaxjvh-gufl
+sn-xguxaxjvh-uwhs
+"
+RU_GGC_FILE="/etc/ru-ggc.hosts"
+
+_ru_ggc_isp_dns() {
+    _rd=""
+    if command -v ubus >/dev/null 2>&1; then
+        _rd="$(ubus call network.interface.wan status 2>/dev/null | tr '\n\t' '  ' | sed -n 's/.*"dns-server": *\[ *"\([0-9][0-9.]*\)".*/\1/p')"
+    fi
+    [ -n "$_rd" ] || _rd="$(awk '/^nameserver/ && $2 !~ /^127\./ {print $2; exit}' /tmp/resolv.conf.d/resolv.conf.auto 2>/dev/null)"
+    printf '%s' "$_rd"
+}
+
+_ru_ggc_worker() {   # <файл со списком кластеров> <isp dns> <out>
+    while IFS= read -r _cl; do
+        [ -z "$_cl" ] && continue
+        for _i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+            _h="rr$_i---$_cl.googlevideo.com"
+            _ips="$(dig +time=2 +tries=1 +short @"$2" "$_h" A 2>/dev/null | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' | tr '\n' ' ')"
+            [ -n "$_ips" ] && printf '%s|%s\n' "$_h" "$_ips" >> "$3"
+        done
+        for _i in 1 2 3 4 5 6; do
+            _h="r$_i---$_cl.googlevideo.com"
+            _ips="$(dig +time=2 +tries=1 +short @"$2" "$_h" A 2>/dev/null | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' | tr '\n' ' ')"
+            [ -n "$_ips" ] && printf '%s|%s\n' "$_h" "$_ips" >> "$3"
+        done
+    done < "$1"
+}
+
+apply_ru_ggc() {
+    step "Блокировка российских кэшей YouTube (RU GGC)"
+    if ! command -v dig >/dev/null 2>&1; then
+        info "Ставлю dig (пакет bind-dig)"
+        if ! $INSTALL_CMD bind-dig >/tmp/setup-install.log 2>&1; then
+            err "Не удалось установить bind-dig"
+            add_result fail "RU GGC"
+            return 1
+        fi
+    fi
+    _isp="$(_ru_ggc_isp_dns)"
+    if [ -z "$_isp" ]; then
+        err "Не удалось определить DNS провайдера (WAN dns-server пуст)"
+        add_result fail "RU GGC"
+        return 1
+    fi
+    ok "DNS провайдера: $_isp"
+    _td="/tmp/ru_ggc"
+    rm -rf "$_td"; mkdir -p "$_td"
+    printf '%s\n' "$RU_GGC_CLUSTERS" | grep . | awk -v d="$_td" '{print > (d "/cl." ((NR-1)%8))}'
+    _ncl="$(printf '%s\n' "$RU_GGC_CLUSTERS" | grep -c .)"
+    info "Опрошено кластеров: $_ncl (rr1-20, r1-6) — это займёт ~20-30 с"
+    _pids=""
+    for _f in "$_td"/cl.[0-7]; do
+        [ -f "$_f" ] || continue
+        _ru_ggc_worker "$_f" "$_isp" "$_f.out" &
+        _pids="$_pids $!"
+    done
+    for _p in $_pids; do wait "$_p" 2>/dev/null; done
+    cat "$_td"/cl.[0-7].out 2>/dev/null > "$_td/raw"
+    rm -f "$_td"/cl.*
+    _nhosts="$(grep -c . "$_td/raw" 2>/dev/null)"
+    if [ "${_nhosts:-0}" -lt 10 ]; then
+        err "DNS провайдера ($_isp) не вернул хостов googlevideo — список не применён"
+        rm -rf "$_td"
+        add_result fail "RU GGC"
+        return 1
+    fi
+    ok "Разрешено хостов: $_nhosts"
+
+    cut -d'|' -f2- "$_td/raw" | tr ' ' '\n' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' | sort -u > "$_td/ips"
+    _nips="$(grep -c . "$_td/ips" 2>/dev/null)"
+    info "Уникальных IP: $_nips — проверяю страну (ip-api.com)"
+    awk -v d="$_td" '{print > (d "/ip." int((NR-1)/100))}' "$_td/ips"
+    : > "$_td/ruips"
+    for _f in "$_td"/ip.*; do
+        case "$_f" in *.json|*.resp) continue ;; esac
+        [ -f "$_f" ] || continue
+        awk 'BEGIN{printf "["} {printf "%s{\"query\":\"%s\"}", (NR>1?",":""), $1} END{print "]"}' "$_f" > "$_f.json"
+        curl -s -m 20 -X POST "http://ip-api.com/batch" -H "Content-Type: application/json" -d @"$_f.json" > "$_f.resp" 2>/dev/null
+        sed 's/},{/}\n{/g' "$_f.resp" 2>/dev/null | grep '"countryCode":"RU"' | sed -n 's/.*"query":"\([0-9.]*\)".*/\1/p' >> "$_td/ruips"
+        sleep 1
+    done
+    sort -u "$_td/ruips" -o "$_td/ruips" 2>/dev/null
+    _nru="$(grep -c . "$_td/ruips" 2>/dev/null)"
+    if [ "${_nru:-0}" -lt 1 ]; then
+        err "ip-api не вернул RU-адресов — список не применён (проверьте доступ к ip-api.com)"
+        rm -rf "$_td"
+        add_result fail "RU GGC"
+        return 1
+    fi
+    ok "RU-адресов: $_nru"
+
+    awk -F'|' 'NR==FNR{ru[$1]=1; next} {n=split($2,a," "); for(i=1;i<=n;i++) if(a[i] in ru){print $1; break}}' "$_td/ruips" "$_td/raw" | sort -u > "$_td/ruhosts"
+    awk '!/^#/ {for(i=2;i<=NF;i++) print $i}' /etc/hosts 2>/dev/null > "$_td/inhosts"
+    awk 'NR==FNR{h[$1]=1; next} !($1 in h){print $1}' "$_td/inhosts" "$_td/ruhosts" > "$_td/final"
+    _nfin="$(grep -c . "$_td/final" 2>/dev/null)"
+    _nall="$(grep -c . "$_td/ruhosts" 2>/dev/null)"
+    if [ "$_nall" -gt "$_nfin" ]; then
+        info "Уже есть в /etc/hosts: $((_nall - _nfin))"
+    fi
+    if [ "${_nfin:-0}" -lt 1 ]; then
+        warn "Новых RU GGC хостов не найдено"
+        rm -rf "$_td"
+        add_result ok "RU GGC"
+        return 0
+    fi
+    {
+        printf '# RU GGC: российские кэши YouTube заблокированы (0.0.0.0)\n'
+        printf '# Найдено %s по DNS провайдера %s\n' "$(date '+%F %T')" "$_isp"
+        awk '{print "0.0.0.0 " $1}' "$_td/final"
+    } > "$RU_GGC_FILE"
+
+    if uci -q get dhcp.@dnsmasq[0] >/dev/null 2>&1; then
+        uci -q del_list dhcp.@dnsmasq[0].addnhosts="$RU_GGC_FILE" 2>/dev/null
+        uci add_list dhcp.@dnsmasq[0].addnhosts="$RU_GGC_FILE"
+        uci commit dhcp
+        /etc/init.d/dnsmasq reload >/dev/null 2>&1 || /etc/init.d/dnsmasq restart >/dev/null 2>&1
+        sleep 1
+    else
+        warn "Секция dhcp.@dnsmasq[0] не найдена — файл создан, но не подключён к dnsmasq"
+    fi
+
+    _chk="$(head -n 1 "$_td/final")"
+    _ans="$(dig +time=2 +tries=1 +short @127.0.0.1 "$_chk" A 2>/dev/null | head -n 1)"
+    if [ "$_ans" = "0.0.0.0" ]; then
+        ok "Проверка dnsmasq: $_chk -> 0.0.0.0"
+    else
+        warn "Проверка dnsmasq: $_chk -> ${_ans:-нет ответа} (ожидалось 0.0.0.0)"
+    fi
+    if [ -x "$ZM_BACKEND" ] && "$ZM_BACKEND" steer_status 2>/dev/null | grep -q '"steer_running":true'; then
+        warn "Steer активен: DNS googlevideo для LAN идёт через steer dnsd (мимо dnsmasq) — блокировка сработает только без steer"
+    fi
+    rm -rf "$_td"
+    ok "RU GGC: заблокировано хостов $_nfin ($RU_GGC_FILE)"
+    add_result ok "RU GGC"
+    return 0
+}
+
+remove_ru_ggc() {
+    step "Снятие блокировки RU GGC"
+    if uci -q get dhcp.@dnsmasq[0] >/dev/null 2>&1; then
+        uci -q del_list dhcp.@dnsmasq[0].addnhosts="$RU_GGC_FILE" 2>/dev/null
+        uci commit dhcp
+        /etc/init.d/dnsmasq reload >/dev/null 2>&1 || /etc/init.d/dnsmasq restart >/dev/null 2>&1
+    fi
+    rm -f "$RU_GGC_FILE" /tmp/ru_ggc.* 2>/dev/null
+    rm -rf /tmp/ru_ggc
+    ok "Блокировка RU GGC снята"
+    add_result ok "RU GGC: снята"
+}
+
 # ---------- Запуск компонентов ----------
 run_feature() {
     case "$1" in
@@ -1579,6 +1789,7 @@ run_feature() {
         zerotier)           install_zerotier ;;
         fix-apk)            fix_apk_luci ;;
         ipv6-off)           disable_ipv6 ;;
+        ru-ggc)             apply_ru_ggc ;;
         usteer)             install_usteer ;;
         dns-test)           run_dnstest ;;
         check)              run_healthcheck ;;
@@ -1629,7 +1840,7 @@ EOF
 _feat_section() {   # <key>
     case "$1" in
         dnsproxy|dnsproxy-config) echo "DNS" ;;
-        zapret|tg-rust|zapret2|zapret2-tuning|steer) echo "ОБХОД БЛОКИРОВОК И WARP" ;;
+        zapret|tg-rust|zapret2|zapret2-tuning|steer|ru-ggc) echo "ОБХОД БЛОКИРОВОК И WARP" ;;
         internet-detector|zerotier) echo "СЕТЬ И VPN" ;;
         luci-theme-koka|fix-apk|ipv6-off|usteer) echo "СИСТЕМА" ;;
         dns-test|check) echo "ДИАГНОСТИКА" ;;
@@ -1703,6 +1914,7 @@ Start_setup_OpenWrt $APP_VER
   sh $0 --yes ...                без вопросов (значения по умолчанию)
   sh $0 --no-preflight ...       без проверки окружения
   sh $0 --update                 скачать свежую версию скрипта
+  sh $0 --ru-ggc-off             снять блокировку российских кэшей YouTube
   sh $0 --version                версия скрипта
 EOF
 }
@@ -1928,6 +2140,7 @@ while [ $# -gt 0 ]; do
         --no-preflight) NO_PREFLIGHT=1 ;;
         --list-profiles) ACTION=listprofiles ;;
         --update) ACTION=update ;;
+        --ru-ggc-off) ACTION=ru_ggc_off ;;
         --only) shift; ONLY_NUMS="${1:-}" ;;
         --only=*) ONLY_NUMS="${1#*=}" ;;
         --skip) shift; SKIP_NUMS="${1:-}" ;;
@@ -1948,6 +2161,9 @@ case "$ACTION" in
         exit 0 ;;
     update)
         self_update
+        exit $? ;;
+    ru_ggc_off)
+        remove_ru_ggc
         exit $? ;;
 esac
 
