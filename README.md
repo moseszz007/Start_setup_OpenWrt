@@ -1,4 +1,4 @@
-# Start_setup_OpenWrt 2.9
+# Start_setup_OpenWrt 2.10
 
 Установщик пакетов и утилит для OpenWrt (24.10 / 25.12, `opkg` и `apk`).
 
@@ -95,7 +95,7 @@ API используется только если прямая ссылка н�
 11. Zapret Manager.
 12. Rust (MTProto) из Zapret Manager + прозрачный режим.
 13. Zapret 2 + Flowseal general (ALT4) + доработки YouTube/Shorts, DNS-feed.
-14. Steer: WhatsApp и свой список доменов через WARP (AmneziaWG): Steer и подключение WARP ставятся из Zapret Manager, трафик WhatsApp и своего списка (rutor.is, rutor.info, 2ip.io, googlevideo.com и домены YouTube: youtube.com, youtubei.googleapis.com, ytimg.com, ggpht.com, youtu.be, youtube-nocookie.com) идёт через WARP.
+14. Steer: YouTube, WhatsApp и свой список доменов через WARP (AmneziaWG): Steer и подключение WARP ставятся из Zapret Manager, в Steer отмечаются сервисы `youtube` (встроенный список `svc_youtube.lst`: youtube.com, googlevideo.com, ytimg.com, ggpht.com, youtubei.googleapis.com, youtu.be и др.), `whatsapp` и `custom` (rutor.is, rutor.info, 2ip.io, googlevideo.com) — весь этот трафик идёт через WARP.
 15. Internet Detector с русификатором.
 16. Тема Koka Modern.
 17. ZeroTier: демон + моя панель LuCI + мастер настройки (см. ниже).
@@ -111,18 +111,19 @@ API используется только если прямая ссылка н�
 Steer ставится из Zapret Manager, затем панель поднимает WARP через AmneziaWG
 (регистрирует ключи, подбирает точку входа Cloudflare и создаёт туннели-
 интерфейсы с обфускацией), включает выход WARP и направляет через него
-WhatsApp и свой список доменов (custom: rutor.is, rutor.info, 2ip.io,
-googlevideo.com, youtube.com, youtubei.googleapis.com, ytimg.com, ggpht.com,
-youtu.be, youtube-nocookie.com). Свой список сохраняется в `/etc/zm-steer/user/custom.lst`
-до выбора сервисов, затем в Steer отмечаются сервисы `whatsapp` и `custom`.
+встроенный сервис YouTube, WhatsApp и свой список доменов (custom: rutor.is,
+rutor.info, 2ip.io, googlevideo.com). Свой список сохраняется в
+`/etc/zm-steer/user/custom.lst` до выбора сервисов, затем в Steer отмечаются
+сервисы `youtube`, `whatsapp` и `custom`.
 
 Важно: в туннель (WARP или Proton-интерфейс, выбранный в Steer → Подключение)
-нужно отправлять **весь YouTube**, а не только `googlevideo.com`. Если через туннель
-идёт только CDN, а `youtube.com`/`youtubei.googleapis.com` — напрямую с российского IP,
-YouTube видит RU-адрес и в ответе плеера выдаёт российские GGC-кластеры
-(`rr*---sn-gvnuxaxjvh-*`), и трафик через зарубежный выход тянется к ним — медленно.
-С полным списком доменов YouTube (проверено на Proton CH: выход CA) выдаются зарубежные
-кластеры: yt-dlp 29 МиБ за 5 с (5.45 МиБ/с), 15 Shorts — 0 зависаний.
+нужно отправлять **весь YouTube**, а не только `googlevideo.com` — для этого и
+включён сервис `youtube` (`svc_youtube.lst`). Если через туннель идёт только CDN,
+а `youtube.com`/`youtubei.googleapis.com` — напрямую с российского IP, YouTube видит
+RU-адрес и в ответе плеера выдаёт российские GGC-кластеры (`rr*---sn-gvnuxaxjvh-*`),
+и трафик через зарубежный выход тянется к ним — медленно. С сервисом `youtube`
+выдаются зарубежные кластеры: проверено на WARP (8.3 МиБ/с, 12 Shorts — 0 зависаний)
+и на Proton CH (6.5 МиБ/с, 0 зависаний).
 
 ## Доработки DNS и Zapret 2
 

@@ -14,7 +14,7 @@
 #    sh Start_setup_OpenWrt.sh --dry-run ...  # показать план без выполнения
 # ============================================================
 
-APP_VER="2.9"
+APP_VER="2.10"
 
 # ---------- Цвета (только в терминале) ----------
 if [ -t 1 ]; then
@@ -583,23 +583,19 @@ install_zapret() {
 # ---------- Steer + WARP (AmneziaWG) через Zapret Manager ----------
 # Steer ставится из Zapret Manager, WARP (Cloudflare через AmneziaWG: три
 # туннеля-интерфейса с обфускацией) панель поднимает сама: регистрирует ключи,
-# подбирает точку входа и включает выход. Через WARP идут WhatsApp и свой
-# список доменов (custom: rutor.is, rutor.info, 2ip.io, googlevideo.com).
+# подбирает точку входа и включает выход. Через WARP идут встроенный сервис
+# YouTube (svc_youtube.lst: youtube.com, googlevideo.com, ytimg.com, ggpht.com,
+# youtubei.googleapis.com и т.д.), WhatsApp и свой список (custom: rutor.is,
+# rutor.info, 2ip.io, googlevideo.com).
 ZM_BACKEND="${ZM_BACKEND:-/opt/zapret-manager-luci/backend.sh}"
 ZM_STEER_SEL="${ZM_STEER_SEL:-/etc/zm-steer/services}"
 ZM_JOB_DIR="${ZM_JOB_DIR:-/tmp/zapret-manager-luci}"
-ZM_STEER_SERVICES="whatsapp,custom"
+ZM_STEER_SERVICES="youtube,whatsapp,custom"
 ZM_STEER_CUSTOM_FILE="${ZM_STEER_CUSTOM_FILE:-/etc/zm-steer/user/custom.lst}"
 ZM_CUSTOM_DOMAINS="rutor.is
 rutor.info
 2ip.io
-googlevideo.com
-youtube.com
-youtubei.googleapis.com
-ytimg.com
-ggpht.com
-youtu.be
-youtube-nocookie.com"
+googlevideo.com"
 
 _zm_steer_job_running() {   # <job>
     _zp="$(cat "$ZM_JOB_DIR/$1.pid" 2>/dev/null)"
@@ -705,17 +701,22 @@ install_steer_warp() {
 
     # 2. Свой список доменов (custom): сохраняем до выбора сервисов, иначе
     #    панель не даст отметить custom (пустой список она не выбирает).
-    info "Сохраняю свой список доменов Steer: rutor.is, rutor.info, 2ip.io, YouTube (youtube.com, googlevideo.com, ytimg.com, ggpht.com ...)"
+    info "Сохраняю свой список доменов Steer: rutor.is, rutor.info, 2ip.io, googlevideo.com"
     if ! _zm_steer_call steer_action steer list_set "custom|$ZM_CUSTOM_DOMAINS" 600; then
         err "Не удалось сохранить свой список доменов Steer (журнал: $ZM_JOB_DIR/steer.log)"
         add_result fail "Steer + WARP (AmneziaWG)"
         return 1
     fi
 
-    # 3. Сервисы WhatsApp и свой список (custom) в списке Steer (нужны до подключения WARP)
-    info "Выбираю сервисы для Steer: WhatsApp + свой список"
+    # 3. Сервисы YouTube, WhatsApp и свой список (custom) в списке Steer (нужны до подключения WARP)
+    info "Выбираю сервисы для Steer: YouTube + WhatsApp + свой список"
     if ! _zm_steer_call steer_action steer lists "$ZM_STEER_SERVICES" 600; then
         err "Не удалось применить выбор сервисов Steer (журнал: $ZM_JOB_DIR/steer.log)"
+        add_result fail "Steer + WARP (AmneziaWG)"
+        return 1
+    fi
+    if ! grep -qxF youtube "$ZM_STEER_SEL" 2>/dev/null; then
+        err "В списке выбранных сервисов Steer нет: youtube"
         add_result fail "Steer + WARP (AmneziaWG)"
         return 1
     fi
@@ -738,18 +739,19 @@ install_steer_warp() {
         return 1
     fi
 
-    # 5. Проверка: выход WARP активен, туннель поднят, Steer запущен, WhatsApp и свой список выбраны
+    # 5. Проверка: выход WARP активен, туннель поднят, Steer запущен, YouTube, WhatsApp и свой список выбраны
     _sst="$("$ZM_BACKEND" steer_status 2>/dev/null)"
-    _ok_exit=0; _ok_warp=0; _ok_run=0; _ok_lists=0; _ok_custom=0; _ok_dom=0
+    _ok_exit=0; _ok_warp=0; _ok_run=0; _ok_lists=0; _ok_yt=0; _ok_custom=0; _ok_dom=0
     printf '%s' "$_sst" | grep -q '"exit":"warp"' && _ok_exit=1
     printf '%s' "$_sst" | grep -q '"warp_on":true' && printf '%s' "$_sst" | grep -q '"warp_up":true' && _ok_warp=1
     printf '%s' "$_sst" | grep -q '"steer_running":true' && _ok_run=1
     grep -qxF whatsapp "$ZM_STEER_SEL" 2>/dev/null && _ok_lists=1
+    grep -qxF youtube "$ZM_STEER_SEL" 2>/dev/null && _ok_yt=1
     grep -qxF custom "$ZM_STEER_SEL" 2>/dev/null && _ok_custom=1
     grep -qxF googlevideo.com "$ZM_STEER_CUSTOM_FILE" 2>/dev/null && _ok_dom=1
 
-    if [ "$_ok_exit" = "1" ] && [ "$_ok_warp" = "1" ] && [ "$_ok_run" = "1" ] && [ "$_ok_lists" = "1" ] && [ "$_ok_custom" = "1" ] && [ "$_ok_dom" = "1" ]; then
-        ok "Steer: WhatsApp и свой список идут через WARP (AmneziaWG)"
+    if [ "$_ok_exit" = "1" ] && [ "$_ok_warp" = "1" ] && [ "$_ok_run" = "1" ] && [ "$_ok_lists" = "1" ] && [ "$_ok_yt" = "1" ] && [ "$_ok_custom" = "1" ] && [ "$_ok_dom" = "1" ]; then
+        ok "Steer: YouTube, WhatsApp и свой список идут через WARP (AmneziaWG)"
         add_result ok "Steer + WARP (AmneziaWG)"
         return 0
     fi
@@ -758,6 +760,7 @@ install_steer_warp() {
     [ "$_ok_warp" != "1" ] && warn "WARP (AmneziaWG) не подключён или туннель не поднят (Steer → Подключение → WARP)"
     [ "$_ok_run" != "1" ] && warn "Steer не запущен (проверьте вкладку Steer)"
     [ "$_ok_lists" != "1" ] && warn "В Steer не отмечен сервис whatsapp"
+    [ "$_ok_yt" != "1" ] && warn "В Steer не отмечен сервис youtube"
     [ "$_ok_custom" != "1" ] && warn "В Steer не отмечен свой список (custom)"
     [ "$_ok_dom" != "1" ] && warn "Свой список Steer не содержит googlevideo.com"
     add_result fail "Steer + WARP (AmneziaWG)"
